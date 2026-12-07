@@ -252,31 +252,8 @@
         '<span>本幣 ' + esc(appState.trip.homeCurrency) + '</span>';
     }
 
-    // 「我是誰」切換器（獨旅模式改顯示獨旅徽章，旅伴模式可切換檢視視角與個人回饋）
-    activeMemberId = TabiNote.storage.getActiveMemberId(appState.members);
-    var currentMember = appState.members.find(function (m) { return m.id === activeMemberId; }) || appState.members[0];
-    var idWrap = document.getElementById('identity-wrap');
-    if (idWrap) {
-      if (isSolo) {
-        idWrap.innerHTML = '<span style="padding:2px 6px;font-weight:600;color:var(--accent);">獨旅模式</span>';
-        idWrap.title = '獨旅模式';
-      } else if (currentMember) {
-        var opts = appState.members.map(function (m) {
-          return '<option value="' + esc(m.id) + '"' + (m.id === currentMember.id ? ' selected' : '') + '>' + esc(m.name) + '</option>';
-        }).join('');
-        idWrap.title = '切換身分';
-        idWrap.innerHTML =
-          ui.avatarHtml(currentMember) +
-          '<select class="identity-select" id="identity-select" aria-label="目前操作身分">' + opts + '</select>';
-        idWrap.querySelector('#identity-select').addEventListener('change', function (e) {
-          activeMemberId = e.target.value;
-          TabiNote.storage.setActiveMemberId(activeMemberId);
-          var picked = appState.members.find(function (m) { return m.id === activeMemberId; });
-          renderAll();
-          showToast('已切換為「' + ((picked && picked.name) || '') + '」');
-        });
-      }
-    }
+    // 解析目前使用者在此旅程對應的旅伴身分（移至設定內選擇，頂部不顯示切換下拉選單）
+    activeMemberId = TabiNote.storage.getActiveMemberId(appState.members, appState);
   }
 
   function renderMainView() {
@@ -622,16 +599,24 @@
       },
       onGoogleSignOut: handleGoogleSignOut,
       onCopyText: copyToClipboard,
-      onSaveSettings: function (updatedState) {
+      onSaveSettings: function (updatedState, selectedMemberId) {
         appState.trip = updatedState.trip;
         appState.members = updatedState.members;
         appState.paymentMethods = updatedState.paymentMethods;
+        if (selectedMemberId && appState.members.some(function (m) { return m.id === selectedMemberId; })) {
+          activeMemberId = selectedMemberId;
+          if (appState.cloud) appState.cloud.myMemberId = selectedMemberId;
+        }
         if (appState.trip.mode === 'solo' && currentTab === 'settlement') {
           currentTab = 'expenses';
         }
         renderAll();
-        showToast('旅程與規則設定已儲存');
-        TabiNote.storage.persistTripAndSettings(appState).catch(function (err) {
+        showToast('設定已儲存');
+        var saveJobs = [TabiNote.storage.persistTripAndSettings(appState)];
+        if (selectedMemberId) {
+          saveJobs.push(TabiNote.storage.persistActiveMemberId(appState, selectedMemberId));
+        }
+        Promise.all(saveJobs).catch(function (err) {
           showToast('雲端同步設定失敗：' + err.message, true);
         });
       },

@@ -276,7 +276,7 @@
   // ---- 雲端旅程 CRUD（嚴格 Auth + RLS） ----
 
   function loadTripById(url, anonKey, tripId) {
-    return requireSession(url, anonKey).then(function () {
+    return requireSession(url, anonKey).then(function (info) {
       var client = getAuthClient(url, anonKey);
       return client
         .from('trips')
@@ -293,9 +293,10 @@
             client.from('trip_members').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
             client.from('payment_methods').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
             client.from('expenses').select('*').eq('trip_id', tripId).order('date', { ascending: false }).order('created_at', { ascending: false }),
-            client.from('settled_transfers').select('*').eq('trip_id', tripId)
+            client.from('settled_transfers').select('*').eq('trip_id', tripId),
+            client.from('trip_users').select('member_id').eq('trip_id', tripId).eq('user_id', info.user.id).maybeSingle()
           ]).then(function (results) {
-            for (var i = 0; i < results.length; i++) {
+            for (var i = 0; i < 4; i++) {
               if (results[i].error) throw new Error(results[i].error.message);
             }
 
@@ -304,10 +305,13 @@
               if (r.is_settled) settledMap[r.transfer_key] = true;
             });
 
+            var myMemberId = (results[4] && !results[4].error && results[4].data && results[4].data.member_id) || null;
+
             return {
               cloud: {
                 tripId: tripId,
-                shareCode: tripRow.share_code
+                shareCode: tripRow.share_code,
+                myMemberId: myMemberId
               },
               trip: rowToTrip(tripRow),
               members: (results[0].data || []).map(rowToMember),
@@ -441,10 +445,11 @@
           if (tripRes.error) throw new Error(tripRes.error.message);
           var tripId = tripRes.data.id;
 
+          var initialMemberId = clonedMembers[0] ? clonedMembers[0].id : null;
           // 先將建立者寫入 trip_users，確保後續子表 RLS 驗證通過
           return client
             .from('trip_users')
-            .insert({ trip_id: tripId, user_id: userId, role: 'owner' })
+            .insert({ trip_id: tripId, user_id: userId, role: 'owner', member_id: initialMemberId })
             .then(function (tuRes) {
               if (tuRes.error) throw new Error(tuRes.error.message);
 
@@ -470,7 +475,7 @@
                   if (results[i].error) throw new Error(results[i].error.message);
                 }
                 return {
-                  cloud: { tripId: tripId, shareCode: shareCode },
+                  cloud: { tripId: tripId, shareCode: shareCode, myMemberId: initialMemberId },
                   trip: state.trip,
                   members: clonedMembers,
                   paymentMethods: clonedPMs,
@@ -613,6 +618,20 @@
     });
   }
 
+  function updateMyTripMember(url, anonKey, tripId, memberId) {
+    return requireSession(url, anonKey).then(function (info) {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('trip_users')
+        .update({ member_id: memberId || null })
+        .eq('trip_id', tripId)
+        .eq('user_id', info.user.id)
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+        });
+    });
+  }
+
   // ---- Realtime Broadcast 即時同步 ----
 
   function getOrCreateSyncChannel(url, anonKey, shareCode) {
@@ -714,6 +733,7 @@
     upsertExpense: upsertExpense,
     deleteExpense: deleteExpense,
     setSettledTransfer: setSettledTransfer,
+    updateMyTripMember: updateMyTripMember,
     notifyTripUpdated: notifyTripUpdated,
     subscribeTripChanges: subscribeTripChanges
   };

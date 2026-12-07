@@ -6,6 +6,7 @@
   var LEGACY_STATE_KEY = 'tabinote_state_v1';
   var MULTI_STORE_KEY = 'tabinote_trips_v2';
   var ACTIVE_MEMBER_KEY = 'tabinote_active_member_v1';
+  var ACTIVE_MEMBER_MAP_KEY = 'tabinote_active_member_map_v1';
   var PENDING_INVITE_KEY = 'tabinote_pending_invite_v1';
   var ONBOARDED_KEY = 'tabinote_onboarded_v1';
 
@@ -229,7 +230,35 @@
     return TabiNote.supabaseClient.signOut(cfg.url, cfg.anonKey);
   }
 
-  function getActiveMemberId(members) {
+  function readActiveMemberMap() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var raw = localStorage.getItem(ACTIVE_MEMBER_MAP_KEY);
+        if (raw) return JSON.parse(raw) || {};
+      }
+    } catch (_) {
+      // ignore
+    }
+    return {};
+  }
+
+  function getActiveMemberId(members, state) {
+    var list = members || [];
+    var hasMember = function (id) {
+      return Boolean(id) && list.some(function (m) { return m.id === id; });
+    };
+    // 1. 若雲端帳號已記住對應旅伴，優先使用（跨手機／電腦一致）
+    var cloudId = state && state.cloud && state.cloud.myMemberId;
+    if (hasMember(cloudId)) return cloudId;
+
+    // 2. 依各趟旅程本機記憶查詢
+    var tripKey = state && (state.localId || (state.cloud && state.cloud.tripId));
+    if (tripKey) {
+      var map = readActiveMemberMap();
+      if (hasMember(map[tripKey])) return map[tripKey];
+    }
+
+    // 3. 相容舊版單一記憶
     var saved = null;
     try {
       if (typeof localStorage !== 'undefined') {
@@ -238,20 +267,39 @@
     } catch (_) {
       saved = null;
     }
-    if (saved && (members || []).some(function (m) { return m.id === saved; })) {
-      return saved;
-    }
-    return members && members.length > 0 ? members[0].id : null;
+    if (hasMember(saved)) return saved;
+
+    return list.length > 0 ? list[0].id : null;
   }
 
-  function setActiveMemberId(memberId) {
+  function setActiveMemberId(memberId, tripKey) {
     try {
       if (typeof localStorage !== 'undefined' && memberId) {
         localStorage.setItem(ACTIVE_MEMBER_KEY, memberId);
+        if (tripKey) {
+          var map = readActiveMemberMap();
+          map[tripKey] = memberId;
+          localStorage.setItem(ACTIVE_MEMBER_MAP_KEY, JSON.stringify(map));
+        }
       }
     } catch (_) {
       // ignore
     }
+  }
+
+  function persistActiveMemberId(state, memberId) {
+    if (!state || !memberId) return Promise.resolve();
+    var tripKey = state.localId || (state.cloud && state.cloud.tripId);
+    setActiveMemberId(memberId, tripKey);
+    if (state.cloud) {
+      state.cloud.myMemberId = memberId;
+    }
+    saveLocalState(state);
+    if (!isCloudActive(state)) return Promise.resolve();
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    return TabiNote.supabaseClient.updateMyTripMember(
+      cfg.url, cfg.anonKey, state.cloud.tripId, memberId
+    );
   }
 
   function getUrlTripCode() {
@@ -712,6 +760,7 @@
     syncUserCloudTripsToList: syncUserCloudTripsToList,
     getActiveMemberId: getActiveMemberId,
     setActiveMemberId: setActiveMemberId,
+    persistActiveMemberId: persistActiveMemberId,
     isOnboarded: isOnboarded,
     markOnboarded: markOnboarded,
     clearWelcomeUrlParam: clearWelcomeUrlParam,

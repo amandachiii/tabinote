@@ -6,6 +6,10 @@
   function openSettingsModal(backdrop, panel, ctx) {
     var activeTab = ctx.initialTab || 'trip';
     var state = JSON.parse(JSON.stringify(ctx.state));
+    var selectedMemberId = ctx.activeMemberId || (state.members[0] && state.members[0].id) || null;
+    if (!state.members.some(function (m) { return m.id === selectedMemberId; })) {
+      selectedMemberId = state.members[0] ? state.members[0].id : null;
+    }
     var ui = TabiNote.ui;
     var esc = ui.escapeHtml;
     var constants = TabiNote.constants;
@@ -80,9 +84,17 @@
         );
       }).join('');
 
+      var myMemberOpts = state.members.map(function (m) {
+        return '<option value="' + esc(m.id) + '"' + (m.id === selectedMemberId ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+      }).join('');
+
       var membersBlock = isSolo
         ? ''
-        : '<div class="sub-card">' +
+        : '<div class="form-group">' +
+            '<label class="form-label" for="set-my-member">我的對應旅伴</label>' +
+            '<select class="select" id="set-my-member">' + myMemberOpts + '</select>' +
+          '</div>' +
+          '<div class="sub-card">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;">' +
               '<strong style="font-size:0.9rem;">旅伴名單（' + state.members.length + ' 人）</strong>' +
               '<button type="button" class="btn btn-soft btn-sm" id="add-member-btn">' + ui.icon('plus', 14) + ' 新增旅伴</button>' +
@@ -231,7 +243,7 @@
 
     function renderCardsTab() {
       var isSolo = state.trip.mode === 'solo';
-      var viewerId = ctx.activeMemberId || (state.members[0] && state.members[0].id) || null;
+      var viewerId = selectedMemberId || (state.members[0] && state.members[0].id) || null;
       var viewer = state.members.find(function (m) { return m.id === viewerId; }) || state.members[0];
       var viewerName = (viewer && viewer.name) || '我';
       var usedPm = usedPaymentMethodIds();
@@ -479,17 +491,33 @@
       var endInp = panel.querySelector('#set-end-date');
       if (endInp) endInp.addEventListener('change', function (e) { state.trip.endDate = e.target.value; });
 
+      var myMemberSel = panel.querySelector('#set-my-member');
+      if (myMemberSel) {
+        myMemberSel.addEventListener('change', function (e) {
+          selectedMemberId = e.target.value;
+        });
+      }
+
       panel.querySelectorAll('[data-member-name]').forEach(function (inp) {
         inp.addEventListener('input', function () {
           var idx = Number(inp.getAttribute('data-member-name'));
-          if (state.members[idx]) state.members[idx].name = inp.value;
+          if (state.members[idx]) {
+            state.members[idx].name = inp.value;
+            var sel = panel.querySelector('#set-my-member');
+            if (sel && sel.options[idx]) {
+              sel.options[idx].textContent = inp.value || ('旅伴 ' + (idx + 1));
+            }
+          }
         });
       });
 
       panel.querySelectorAll('[data-del-member]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var idx = Number(btn.getAttribute('data-del-member'));
-          state.members.splice(idx, 1);
+          var removed = state.members.splice(idx, 1)[0];
+          if (removed && removed.id === selectedMemberId) {
+            selectedMemberId = state.members[0] ? state.members[0].id : null;
+          }
           render();
         });
       });
@@ -630,7 +658,7 @@
       var addCardBtn = panel.querySelector('#add-card-btn');
       if (addCardBtn) {
         addCardBtn.addEventListener('click', function () {
-          var viewerId = ctx.activeMemberId || (state.members[0] && state.members[0].id) || null;
+          var viewerId = selectedMemberId || (state.members[0] && state.members[0].id) || null;
           var cardCount = state.paymentMethods.filter(function (p) { return p.type === 'card'; }).length;
           state.paymentMethods.push({
             id: 'pm_card_' + Date.now().toString(36),
@@ -881,7 +909,7 @@
           state.paymentMethods.forEach(function (pm, i) {
             pm.name = (pm.name || '').trim() || ('付款方式 ' + (i + 1));
           });
-          ctx.onSaveSettings(state);
+          ctx.onSaveSettings(state, selectedMemberId);
           ctx.onClose();
         });
       }
