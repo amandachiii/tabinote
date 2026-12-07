@@ -335,9 +335,7 @@
         ? '<div class="sub-card">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
               '<div style="display:flex;align-items:center;gap:10px;">' +
-                (authUser.avatarUrl
-                  ? '<img src="' + esc(authUser.avatarUrl) + '" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover;" />'
-                  : '<span class="avatar avatar-lg" style="background:var(--accent);">' + esc((authUser.name || 'G').slice(0, 1)) + '</span>') +
+                ui.authAvatarHtml(authUser, 36) +
                 '<div>' +
                   '<div style="font-weight:700;font-size:0.94rem;">' + esc(authUser.name) + ' <span class="badge badge-accent" style="margin-left:4px;">Google 已登入</span></div>' +
                   '<div class="text-soft" style="font-size:0.78rem;">' + esc(authUser.email) + '</div>' +

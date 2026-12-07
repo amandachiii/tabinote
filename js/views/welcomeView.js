@@ -13,9 +13,7 @@
     var accountSectionHtml = authUser
       ? '<div class="welcome-user-bar">' +
           '<div style="display:flex;align-items:center;gap:10px;">' +
-            (authUser.avatarUrl
-              ? '<img src="' + esc(authUser.avatarUrl) + '" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;" />'
-              : '<span class="avatar avatar-lg" style="background:var(--accent);">' + esc((authUser.name || 'G').slice(0, 1)) + '</span>') +
+            ui.authAvatarHtml(authUser, 34) +
             '<div style="text-align:left;">' +
               '<div style="font-weight:700;font-size:0.9rem;">歡迎，' + esc(authUser.name) + '</div>' +
               '<div class="text-soft" style="font-size:0.76rem;">已登入 Google · 新建立的旅程可自動雲端同步</div>' +

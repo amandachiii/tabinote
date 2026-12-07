@@ -223,9 +223,7 @@
       if (authUser) {
         authHost.innerHTML =
           '<button type="button" class="auth-user-pill" id="header-auth-btn" title="點擊管理 Google 帳號與雲端同步">' +
-            (authUser.avatarUrl
-              ? '<img src="' + esc(authUser.avatarUrl) + '" alt="" />'
-              : '<span class="avatar" style="width:22px;height:22px;font-size:0.7rem;background:var(--accent);">' + esc((authUser.name || 'G').slice(0, 1)) + '</span>') +
+            ui.authAvatarHtml(authUser, 22) +
             '<span>' + esc(authUser.name) + '</span>' +
           '</button>';
         authHost.querySelector('#header-auth-btn').addEventListener('click', function () {
