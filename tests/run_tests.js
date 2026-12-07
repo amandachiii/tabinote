@@ -624,6 +624,35 @@ function assertApprox(actual, expected, eps, msg) {
   assertEq(delOnlyCloud.deleted, true, '最後 1 趟雲端旅程應可成功刪除');
   assertEq(Boolean(delOnlyCloud.activeState.cloud && delOnlyCloud.activeState.cloud.shareCode), false, '刪除唯一雲端旅程後應自動切換至全新本機旅程');
 
+  // 測試信用卡加碼規則個別上限：基本海外 1% 無上限 + 日本實體加碼 +5% 上限 TWD 500
+  var capCard = {
+    id: 'pm_card_bcap',
+    type: 'card',
+    name: '旅日神卡',
+    domesticRate: 1.0,
+    overseasRate: 1.0,
+    fxFeeRate: 1.5,
+    rewardCap: null, // 基本無上限
+    bonusRules: [
+      { id: 'br_jp', label: '日本實體加碼', category: 'all', currency: 'JPY', extraRate: 5.0, rewardCap: 500 }
+    ]
+  };
+  var capExpenses = [
+    // 第 1 筆：折合 TWD 8,000 -> 基本 80 + 加碼 400 = 480（加碼剩 100）
+    { id: 'ex_b1', date: '2026-12-01', amount: 40000, currency: 'JPY', exchangeRate: 0.2, category: 'shopping', payerId: 'm1', paymentMethodId: 'pm_card_bcap' },
+    // 第 2 筆：折合 TWD 6,000 -> 基本 60 + 加碼原 300 封頂剩 100 = 160（加碼超額 200 未計入）
+    { id: 'ex_b2', date: '2026-12-02', amount: 30000, currency: 'JPY', exchangeRate: 0.2, category: 'shopping', payerId: 'm1', paymentMethodId: 'pm_card_bcap' }
+  ];
+  var capSummary = TabiNote.rewards.calculateCardSummaries(capExpenses, [capCard], 'TWD', TabiNote.constants.DEFAULT_CURRENCIES);
+  var cardSum = capSummary.cards[0];
+  assertEq(cardSum.actualReward, 640, '基本 140（無上限）+ 加碼封頂 500 總回饋應為 640');
+  assertEq(cardSum.cappedOutAmount, 200, '加碼超額 200 應計入 cappedOutAmount');
+  assertEq(cardSum.bonusRuleSummaries[0].actualReward, 500, '加碼規則實際回饋應剛好封頂 500');
+  assertEq(cardSum.bonusRuleSummaries[0].remainingCap, 0, '加碼規則剩餘額度應為 0');
+  assertEq(cardSum.bonusRuleSummaries[0].capStatus, 'reached', '加碼規則狀態應為 reached');
+  assertEq(capSummary.expenseRewardById.ex_b2.isCapped, true, '第 2 筆消費應標記為觸及上限');
+  assertEq(capSummary.expenseRewardById.ex_b2.actualReward, 160, '第 2 筆實際回饋應為基本 60 + 剩餘加碼 100 = 160');
+
   delete globalThis.localStorage;
 })();
 

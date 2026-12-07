@@ -1,6 +1,10 @@
 .app-shell {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* ---- 桌面左側導覽欄 ---- */
@@ -96,6 +100,7 @@
 .main-wrap {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   padding-bottom: calc(var(--bottom-nav-height) + 32px);
@@ -265,6 +270,7 @@
   width: 100%;
   max-width: 580px;
   max-height: 92vh;
+  max-height: 92dvh;
   background: var(--bg-surface);
   border-radius: 22px 22px 0 0;
   box-shadow: var(--shadow-lg);
@@ -301,6 +307,9 @@
 .modal-body {
   padding: 18px 20px 24px;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;

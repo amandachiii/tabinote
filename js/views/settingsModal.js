@@ -35,7 +35,7 @@
       var tabs = [
         { id: 'trip', label: '旅程與旅伴' },
         { id: 'rates', label: '幣別與匯率' },
-        { id: 'cards', label: '信用卡與回饋' },
+        { id: 'cards', label: '付款與信用卡' },
         { id: 'cloud', label: '雲端與 AI 翻譯' }
       ];
 
@@ -247,6 +247,41 @@
       var viewer = state.members.find(function (m) { return m.id === viewerId; }) || state.members[0];
       var viewerName = (viewer && viewer.name) || '我';
       var usedPm = usedPaymentMethodIds();
+      var homeCur = state.trip.homeCurrency || 'TWD';
+
+      // 一般付款方式（現金、交通卡、行動支付等）
+      var nonCards = state.paymentMethods.filter(function (p) { return p.type !== 'card'; });
+      var nonCardRows = nonCards.map(function (pm) {
+        var pmIdx = state.paymentMethods.indexOf(pm);
+        var inUse = Boolean(usedPm[pm.id]);
+        var canDel = !inUse && state.paymentMethods.length > 1;
+        return (
+          '<div class="pm-row-grid">' +
+            '<input type="text" class="input" style="padding:7px 10px;font-size:0.86rem;" data-noncard-field="name" data-pm-idx="' + pmIdx + '" value="' + esc(pm.name) + '" placeholder="例如：交通卡 (Suica)、日幣現金" />' +
+            '<select class="select pm-rate-sel" style="width:auto;padding:7px 8px;font-size:0.8rem;" data-noncard-field="type" data-pm-idx="' + pmIdx + '">' +
+              '<option value="cash"' + (pm.type === 'cash' ? ' selected' : '') + '>現金匯率</option>' +
+              '<option value="epay"' + (pm.type === 'epay' ? ' selected' : '') + '>刷卡匯率</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-sm ' + (canDel ? 'btn-danger-soft' : 'btn-ghost') + '" data-del-pm="' + pmIdx + '" ' + (canDel ? '' : 'disabled title="已有消費紀錄，無法刪除"') + '>' + ui.icon('trash', 15) + '</button>' +
+          '</div>'
+        );
+      }).join('');
+
+      var nonCardSection =
+        '<div class="sub-card">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<strong style="font-size:0.9rem;">一般付款方式</strong>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-soft btn-sm" data-add-pm="cash">' + ui.icon('plus', 13) + ' 現金</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" data-add-pm="transit">' + ui.icon('plus', 13) + ' 交通卡</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" data-add-pm="epay">' + ui.icon('plus', 13) + ' 行動支付</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            (nonCardRows || '<span class="text-soft" style="font-size:0.8rem;">尚無一般付款方式</span>') +
+          '</div>' +
+        '</div>';
+
       // 旅伴模式下僅顯示目前操作身分本人的信用卡，保護回饋設定隱私
       var cards = state.paymentMethods.filter(function (p) {
         if (p.type !== 'card') return false;
@@ -271,13 +306,20 @@
               return '<option value="' + esc(code) + '"' + (rule.currency === code ? ' selected' : '') + '>' + esc(code) + '</option>';
             }).join('');
 
+          var ruleCapVal = rule.rewardCap !== null && rule.rewardCap !== undefined && rule.rewardCap !== '' ? rule.rewardCap : '';
+
           return (
-            '<div style="display:grid;grid-template-columns:1.2fr 1fr 0.9fr 0.8fr auto;gap:6px;align-items:center;">' +
-              '<input type="text" class="input" style="padding:6px 8px;font-size:0.8rem;" placeholder="加碼名稱" data-rule-field="label" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '" value="' + esc(rule.label || '') + '" />' +
-              '<select class="select" style="padding:6px 6px;font-size:0.8rem;" data-rule-field="category" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '">' + catOpts + '</select>' +
-              '<select class="select" style="padding:6px 6px;font-size:0.8rem;" data-rule-field="currency" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '">' + curOpts + '</select>' +
-              '<input type="number" step="0.1" min="0" class="input num" style="padding:6px 8px;font-size:0.8rem;" placeholder="+%" data-rule-field="extraRate" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '" value="' + esc(rule.extraRate) + '" />' +
-              '<button type="button" class="btn btn-ghost btn-sm" data-del-rule="' + pmIdx + ':' + rIdx + '" aria-label="刪除加碼">' + ui.icon('close', 14) + '</button>' +
+            '<div class="bonus-rule-card">' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<input type="text" class="input" style="padding:6px 8px;font-size:0.82rem;flex:1;" placeholder="加碼名稱（例：日本實體）" data-rule-field="label" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '" value="' + esc(rule.label || '') + '" />' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-del-rule="' + pmIdx + ':' + rIdx + '" aria-label="刪除加碼">' + ui.icon('close', 14) + '</button>' +
+              '</div>' +
+              '<div class="bonus-rule-grid">' +
+                '<select class="select" style="padding:6px 6px;font-size:0.8rem;" data-rule-field="category" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '">' + catOpts + '</select>' +
+                '<select class="select" style="padding:6px 6px;font-size:0.8rem;" data-rule-field="currency" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '">' + curOpts + '</select>' +
+                '<input type="number" step="0.1" min="0" class="input num" style="padding:6px 8px;font-size:0.8rem;" placeholder="+%" data-rule-field="extraRate" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '" value="' + esc(rule.extraRate) + '" />' +
+                '<input type="number" step="1" min="0" class="input num" style="padding:6px 8px;font-size:0.8rem;" placeholder="上限 ' + esc(homeCur) + '" title="此加碼回饋上限（留空=無上限）" data-rule-field="rewardCap" data-pm-idx="' + pmIdx + '" data-rule-idx="' + rIdx + '" value="' + esc(ruleCapVal) + '" />' +
+              '</div>' +
             '</div>'
           );
         }).join('');
@@ -304,13 +346,13 @@
                 '<input type="number" step="0.1" min="0" class="input num" data-card-field="fxFeeRate" data-pm-idx="' + pmIdx + '" value="' + esc(card.fxFeeRate) + '" />' +
               '</div>' +
               '<div class="form-group">' +
-                '<label class="form-label">回饋上限 (' + esc(state.trip.homeCurrency) + ')</label>' +
+                '<label class="form-label">卡片總上限 (' + esc(homeCur) + ')</label>' +
                 '<input type="number" step="1" min="0" class="input num" placeholder="無上限" data-card-field="rewardCap" data-pm-idx="' + pmIdx + '" value="' + esc(card.rewardCap !== null && card.rewardCap !== undefined ? card.rewardCap : '') + '" />' +
               '</div>' +
             '</div>' +
             '<div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border-strong);">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-                '<span style="font-size:0.8rem;font-weight:600;color:var(--text-secondary);">加碼規則</span>' +
+                '<span style="font-size:0.8rem;font-weight:600;color:var(--text-secondary);">加碼規則（可設個別上限）</span>' +
                 '<button type="button" class="btn btn-soft btn-sm" data-add-rule="' + pmIdx + '">' + ui.icon('plus', 13) + ' 新增加碼</button>' +
               '</div>' +
               (rulesHtml || '<span class="text-soft" style="font-size:0.78rem;">尚未設定加碼</span>') +
@@ -320,12 +362,13 @@
       }).join('');
 
       var headerTip = isSolo
-        ? '管理信用卡回饋規則'
-        : '僅顯示【' + viewerName + '】本人的信用卡';
+        ? '信用卡與回饋'
+        : '信用卡（僅顯示 ' + viewerName + ' 本人）';
 
       return (
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
-          '<span class="text-muted" style="font-size:0.84rem;">' + esc(headerTip) + '</span>' +
+        nonCardSection +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px;">' +
+          '<strong style="font-size:0.9rem;">' + esc(headerTip) + '</strong>' +
           '<button type="button" class="btn btn-primary btn-sm" id="add-card-btn">' + ui.icon('plus', 14) + ' 新增信用卡</button>' +
         '</div>' +
         (cardBlocks || '<div class="sub-card text-muted" style="text-align:center;">尚無信用卡</div>')
@@ -654,6 +697,58 @@
         });
       });
 
+      // Non-card payment method bindings（現金、交通卡、行動支付）
+      panel.querySelectorAll('[data-add-pm]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var kind = btn.getAttribute('data-add-pm');
+          var presets = {
+            cash: { type: 'cash', name: '現金（外幣）', color: '#7D9282' },
+            transit: { type: 'cash', name: '交通卡 (Suica / ICOCA)', color: '#5D8AA8' },
+            epay: { type: 'epay', name: '行動支付', color: '#6E7F91' }
+          };
+          var p = presets[kind] || presets.cash;
+          // 放在所有信用卡之前，方便記帳選單排列整齊
+          var firstCardIdx = state.paymentMethods.findIndex(function (m) { return m.type === 'card'; });
+          var newPm = {
+            id: 'pm_' + p.type + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+            type: p.type,
+            name: p.name,
+            color: p.color
+          };
+          if (firstCardIdx === -1) {
+            state.paymentMethods.push(newPm);
+          } else {
+            state.paymentMethods.splice(firstCardIdx, 0, newPm);
+          }
+          render();
+        });
+      });
+
+      panel.querySelectorAll('[data-noncard-field]').forEach(function (el) {
+        var evt = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.addEventListener(evt, function () {
+          var pmIdx = Number(el.getAttribute('data-pm-idx'));
+          var field = el.getAttribute('data-noncard-field');
+          var pm = state.paymentMethods[pmIdx];
+          if (!pm) return;
+          if (field === 'type') {
+            pm.type = el.value === 'epay' ? 'epay' : 'cash';
+          } else {
+            pm[field] = el.value;
+          }
+        });
+      });
+
+      panel.querySelectorAll('[data-del-pm]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var pmIdx = Number(btn.getAttribute('data-del-pm'));
+          if (state.paymentMethods.length > 1) {
+            state.paymentMethods.splice(pmIdx, 1);
+            render();
+          }
+        });
+      });
+
       // Cards Tab bindings
       var addCardBtn = panel.querySelector('#add-card-btn');
       if (addCardBtn) {
@@ -711,7 +806,8 @@
             label: '指定加碼',
             category: 'food',
             currency: 'JPY',
-            extraRate: 2.0
+            extraRate: 2.0,
+            rewardCap: null
           });
           render();
         });
@@ -725,7 +821,13 @@
           var field = el.getAttribute('data-rule-field');
           var pm = state.paymentMethods[pmIdx];
           if (!pm || !pm.bonusRules || !pm.bonusRules[rIdx]) return;
-          pm.bonusRules[rIdx][field] = field === 'extraRate' ? Number(el.value || 0) : el.value;
+          if (field === 'extraRate') {
+            pm.bonusRules[rIdx][field] = Number(el.value || 0);
+          } else if (field === 'rewardCap') {
+            pm.bonusRules[rIdx][field] = el.value.trim() === '' ? null : Number(el.value);
+          } else {
+            pm.bonusRules[rIdx][field] = el.value;
+          }
         });
       });
 

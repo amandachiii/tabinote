@@ -401,9 +401,15 @@
     renderMainView();
   }
 
+  function syncBodyModalLock() {
+    var anyOpen = Boolean(document.querySelector('.modal-backdrop.open, .lightbox-backdrop.open'));
+    document.body.classList.toggle('modal-open', anyOpen);
+  }
+
   function closeModal(backdropId) {
     var bd = document.getElementById(backdropId);
     if (bd) bd.classList.remove('open');
+    syncBodyModalLock();
     if ((backdropId === 'settings-modal-backdrop' || backdropId === 'trips-modal-backdrop') && appState && appState.trip) {
       // 若使用者取消設定或新建旅程，還原為已儲存的主題色
       applyTheme(appState.trip.themeColor);
@@ -533,6 +539,7 @@
           });
       }
     });
+    syncBodyModalLock();
   }
 
   function openLightbox(src) {
@@ -541,12 +548,14 @@
     if (lb && img && src) {
       img.src = src;
       lb.classList.add('open');
+      syncBodyModalLock();
     }
   }
 
   function closeLightbox() {
     var lb = document.getElementById('receipt-lightbox');
     if (lb) lb.classList.remove('open');
+    syncBodyModalLock();
   }
 
   function openExpenseEditor(expense) {
@@ -593,6 +602,7 @@
         });
       }
     });
+    syncBodyModalLock();
   }
 
   function openSettings(initialTab) {
@@ -676,6 +686,7 @@
         showToast('已切換回本機模式');
       }
     });
+    syncBodyModalLock();
   }
 
   function resetAnalyticsFilter() {

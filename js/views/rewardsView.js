@@ -117,8 +117,41 @@
       var bonusTags = (card.bonusRules || []).map(function (r) {
         var catText = r.category && r.category !== 'all' ? constants.getCategory(r.category).short : '全類別';
         var curText = r.currency && r.currency !== 'all' ? r.currency : '全幣別';
-        return '<span class="badge badge-info">+' + esc(r.extraRate) + '% ' + esc(r.label || (curText + '・' + catText)) + '</span>';
+        var capHint = (r.rewardCap !== null && r.rewardCap !== undefined && r.rewardCap !== '')
+          ? (' · 上限 ' + fmt(Number(r.rewardCap)))
+          : '';
+        return '<span class="badge badge-info">+' + esc(r.extraRate) + '% ' + esc(r.label || (curText + '・' + catText)) + esc(capHint) + '</span>';
       }).join('');
+
+      var cappedRuleSummaries = (item.bonusRuleSummaries || []).filter(function (br) {
+        return br.rewardCap !== null;
+      });
+      var bonusCapsBlock = cappedRuleSummaries.length > 0
+        ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            cappedRuleSummaries.map(function (br) {
+              var bBarClass = br.capStatus === 'reached' ? 'reached' : (br.capStatus === 'warning' ? 'warning' : '');
+              var bTag = br.capStatus === 'reached'
+                ? '<span class="badge badge-danger">已達上限</span>'
+                : (br.capStatus === 'warning'
+                  ? '<span class="badge badge-warning">剩 ' + esc(fmt(br.remainingCap)) + '</span>'
+                  : '<span class="badge badge-neutral">剩 ' + esc(fmt(br.remainingCap)) + '</span>');
+              return (
+                '<div class="bonus-cap-item">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:0.78rem;">' +
+                    '<span class="text-muted">加碼「' + esc(br.label) + '」上限：<strong class="num" style="color:var(--text-primary);">' +
+                      esc(fmt(br.actualReward)) + ' / ' + esc(fmt(br.rewardCap)) + ' (' + Math.round(br.capPercent || 0) + '%)' +
+                    '</strong></span>' +
+                    bTag +
+                  '</div>' +
+                  '<div class="progress-track"><div class="progress-fill ' + bBarClass + '" style="width:' + (br.capPercent || 0) + '%;"></div></div>' +
+                  (br.cappedOutAmount > 0
+                    ? '<div class="text-danger" style="font-size:0.72rem;">此加碼已超額 ' + esc(fmt(br.cappedOutAmount)) + ' 未計入</div>'
+                    : '') +
+                '</div>'
+              );
+            }).join('') +
+          '</div>'
+        : '';
 
       var txRows = item.transactions.length === 0
         ? '<p class="text-soft" style="font-size:0.83rem;padding:8px 0;">這張卡目前還沒有刷卡消費紀錄。</p>'
@@ -166,6 +199,7 @@
           '</div>' +
           (bonusTags ? '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + bonusTags + '</div>' : '') +
           capBlock +
+          bonusCapsBlock +
           '<div>' + txRows + '</div>' +
         '</section>'
       );

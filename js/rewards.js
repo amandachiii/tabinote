@@ -7,6 +7,16 @@
     return Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
   }
 
+  function parseCap(val) {
+    if (val === null || val === undefined || val === '') return null;
+    var n = Number(val);
+    return isFinite(n) && n >= 0 ? n : null;
+  }
+
+  function getRuleKey(rule, idx) {
+    return (rule && rule.id) ? String(rule.id) : ('rule_' + idx);
+  }
+
   /**
    * 計算單筆消費在指定信用卡下適用的回饋率與加碼明細
    */
@@ -42,8 +52,10 @@
         var extra = Number(rule.extraRate);
         bonusRate = round2(bonusRate + extra);
         matchedRules.push({
+          ruleKey: getRuleKey(rule, i),
           label: rule.label || '指定加碼',
-          extraRate: extra
+          extraRate: extra,
+          rewardCap: parseCap(rule.rewardCap)
         });
       }
     }
@@ -59,9 +71,9 @@
   }
 
   /**
-   * 計算單筆消費的回饋與手續費（考量目前卡片已使用的回饋上限）
+   * 計算單筆消費的回饋與手續費（同時考量加碼規則個別上限與卡片總回饋上限）
    */
-  function calculateExpenseReward(expense, card, homeCurrency, currencies, usedRewardSoFar) {
+  function calculateExpenseReward(expense, card, homeCurrency, currencies, usedRewardSoFar, usedBonusByRule) {
     var currencyMod = TabiNote.currency;
     var homeAmount = currencyMod
       ? currencyMod.convertToHome(expense.amount, expense.exchangeRate, homeCurrency, currencies)
@@ -76,6 +88,7 @@
         totalRate: 0,
         fxFeeRate: 0,
         matchedRules: [],
+        ruleBreakdowns: [],
         grossReward: 0,
         actualReward: 0,
         cappedOutAmount: 0,
@@ -86,27 +99,68 @@
     }
 
     var rateInfo = getApplicableRate(expense, card, homeCurrency);
-    var grossReward = round2(homeAmount * (rateInfo.totalRate / 100));
     var fxFee = round2(homeAmount * (rateInfo.fxFeeRate / 100));
 
-    var cap = card.rewardCap !== null && card.rewardCap !== undefined && card.rewardCap !== ''
-      ? Number(card.rewardCap)
-      : null;
+    var baseRewardRaw = round2(homeAmount * (rateInfo.baseRate / 100));
+    var bonusRawTotal = 0;
+    var bonusAfterRuleCapTotal = 0;
+    var anyRuleCapped = false;
+    var ruleBreakdowns = [];
 
-    var actualReward = grossReward;
-    var isCapped = false;
-    var cappedOutAmount = 0;
+    for (var i = 0; i < rateInfo.matchedRules.length; i++) {
+      var mr = rateInfo.matchedRules[i];
+      var rawR = round2(homeAmount * (mr.extraRate / 100));
+      bonusRawTotal = round2(bonusRawTotal + rawR);
 
-    if (cap !== null && isFinite(cap) && cap >= 0) {
+      var actualR = rawR;
+      var cappedR = 0;
+      var rIsCapped = false;
+      if (mr.rewardCap !== null) {
+        var usedR = Math.max(0, Number((usedBonusByRule && usedBonusByRule[mr.ruleKey]) || 0));
+        var remR = Math.max(0, round2(mr.rewardCap - usedR));
+        if (rawR > remR) {
+          actualR = remR;
+          cappedR = round2(rawR - remR);
+          rIsCapped = true;
+          anyRuleCapped = true;
+        }
+      }
+      bonusAfterRuleCapTotal = round2(bonusAfterRuleCapTotal + actualR);
+      ruleBreakdowns.push({
+        ruleKey: mr.ruleKey,
+        label: mr.label,
+        extraRate: mr.extraRate,
+        rewardCap: mr.rewardCap,
+        rawReward: rawR,
+        actualReward: actualR,
+        cappedOutAmount: cappedR,
+        isCapped: rIsCapped
+      });
+    }
+
+    var hasAnyRuleCap = ruleBreakdowns.some(function (rb) { return rb.rewardCap !== null; });
+    var grossReward = hasAnyRuleCap
+      ? round2(baseRewardRaw + bonusRawTotal)
+      : round2(homeAmount * (rateInfo.totalRate / 100));
+    var rewardBeforeCardCap = hasAnyRuleCap
+      ? round2(baseRewardRaw + bonusAfterRuleCapTotal)
+      : grossReward;
+
+    var cap = parseCap(card.rewardCap);
+    var actualReward = rewardBeforeCardCap;
+    var isCardCapped = false;
+
+    if (cap !== null) {
       var used = Math.max(0, Number(usedRewardSoFar || 0));
       var remaining = Math.max(0, round2(cap - used));
-      if (grossReward > remaining) {
+      if (rewardBeforeCardCap > remaining) {
         actualReward = remaining;
-        cappedOutAmount = round2(grossReward - remaining);
-        isCapped = true;
+        isCardCapped = true;
       }
     }
 
+    var cappedOutAmount = round2(Math.max(0, grossReward - actualReward));
+    var isCapped = isCardCapped || anyRuleCapped || cappedOutAmount > 0;
     var netReward = round2(actualReward - fxFee);
 
     return {
@@ -117,10 +171,13 @@
       totalRate: rateInfo.totalRate,
       fxFeeRate: rateInfo.fxFeeRate,
       matchedRules: rateInfo.matchedRules,
+      ruleBreakdowns: ruleBreakdowns,
       grossReward: grossReward,
       actualReward: actualReward,
       cappedOutAmount: cappedOutAmount,
       isCapped: isCapped,
+      isRuleCapped: anyRuleCapped,
+      isCardCapped: isCardCapped,
       fxFee: fxFee,
       netReward: netReward
     };
@@ -170,9 +227,25 @@
 
     var cardMap = {};
     var summaries = cards.map(function (card) {
-      var cap = card.rewardCap !== null && card.rewardCap !== undefined && card.rewardCap !== ''
-        ? Number(card.rewardCap)
-        : null;
+      var cap = parseCap(card.rewardCap);
+      var ruleMap = {};
+      var ruleSummaries = (Array.isArray(card.bonusRules) ? card.bonusRules : []).map(function (r, idx) {
+        var rk = getRuleKey(r, idx);
+        var rCap = parseCap(r.rewardCap);
+        var rs = {
+          ruleKey: rk,
+          label: r.label || '指定加碼',
+          extraRate: Number(r.extraRate || 0),
+          rewardCap: rCap,
+          actualReward: 0,
+          cappedOutAmount: 0,
+          remainingCap: rCap !== null ? rCap : null,
+          capPercent: rCap !== null && rCap > 0 ? 0 : null,
+          capStatus: rCap !== null ? (rCap === 0 ? 'reached' : 'normal') : 'unlimited'
+        };
+        ruleMap[rk] = rs;
+        return rs;
+      });
       var entry = {
         card: card,
         totalSpendHome: 0,
@@ -187,6 +260,9 @@
         remainingCap: cap !== null ? cap : null,
         capPercent: cap !== null && cap > 0 ? 0 : null,
         capStatus: 'normal', // normal | warning | reached | unlimited
+        ruleUsage: {},
+        bonusRuleSummaries: ruleSummaries,
+        _ruleSummaryMap: ruleMap,
         transactions: []
       };
       cardMap[card.id] = entry;
@@ -207,8 +283,19 @@
         entry.card,
         homeCurrency,
         currencies,
-        entry.actualReward
+        entry.actualReward,
+        entry.ruleUsage
       );
+
+      for (var rbIdx = 0; rbIdx < (calc.ruleBreakdowns || []).length; rbIdx++) {
+        var rb = calc.ruleBreakdowns[rbIdx];
+        entry.ruleUsage[rb.ruleKey] = round2((entry.ruleUsage[rb.ruleKey] || 0) + rb.actualReward);
+        var rSum = entry._ruleSummaryMap[rb.ruleKey];
+        if (rSum) {
+          rSum.actualReward = round2(rSum.actualReward + rb.actualReward);
+          rSum.cappedOutAmount = round2(rSum.cappedOutAmount + rb.cappedOutAmount);
+        }
+      }
 
       entry.totalSpendHome = round2(entry.totalSpendHome + calc.homeAmount);
       if (calc.isOverseas) {
@@ -259,6 +346,30 @@
           s.capStatus = 'normal';
         }
       }
+
+      for (var k = 0; k < s.bonusRuleSummaries.length; k++) {
+        var br = s.bonusRuleSummaries[k];
+        if (br.rewardCap === null) {
+          br.capStatus = 'unlimited';
+          br.remainingCap = null;
+          br.capPercent = null;
+        } else if (br.rewardCap === 0) {
+          br.capStatus = 'reached';
+          br.remainingCap = 0;
+          br.capPercent = 100;
+        } else {
+          br.remainingCap = Math.max(0, round2(br.rewardCap - br.actualReward));
+          br.capPercent = Math.min(100, round2((br.actualReward / br.rewardCap) * 100));
+          if (br.remainingCap <= 0.01) {
+            br.capStatus = 'reached';
+          } else if (br.capPercent >= 80) {
+            br.capStatus = 'warning';
+          } else {
+            br.capStatus = 'normal';
+          }
+        }
+      }
+      delete s._ruleSummaryMap;
 
       totals.totalSpendHome = round2(totals.totalSpendHome + s.totalSpendHome);
       totals.totalActualReward = round2(totals.totalActualReward + s.actualReward);

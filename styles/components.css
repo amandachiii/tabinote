@@ -1746,6 +1746,74 @@ body.showing-welcome .fab-add {
   animation: fadeSlideUp 0.2s var(--ease-out);
 }
 
+/* 行動裝置防止 iOS Safari 點擊小字體輸入框時自動放大畫面並鎖定橫向版面 */
+@media (max-width: 768px) {
+  .input,
+  .select,
+  .textarea,
+  .search-box input,
+  .rate-inline-input,
+  .receipt-price-input {
+    font-size: 16px !important;
+  }
+
+  .input-amount {
+    font-size: 1.3rem !important;
+  }
+}
+
+.bonus-rule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+}
+
+.bonus-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 560px) {
+  .bonus-rule-grid {
+    grid-template-columns: 1fr 0.85fr 0.75fr 1fr;
+  }
+}
+
+.bonus-cap-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+  border: 1px solid var(--border-light);
+}
+
+.bonus-cap-item .progress-track {
+  height: 6px;
+}
+
+.pm-row-grid {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 480px) {
+  .pm-row-grid {
+    grid-template-columns: 1fr auto;
+  }
+  .pm-row-grid .pm-rate-sel {
+    grid-column: 1 / -1;
+  }
+}
+
 .toast.error {
   background: var(--danger);
 }

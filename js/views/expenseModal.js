@@ -39,8 +39,10 @@
       { viewerMemberId: isSolo ? null : activeMemberId }
     );
     var usedRewardByCard = {};
+    var usedRuleRewardByCard = {};
     priorCardSummaries.cards.forEach(function (c) {
       usedRewardByCard[c.card.id] = c.actualReward;
+      usedRuleRewardByCard[c.card.id] = c.ruleUsage || {};
     });
 
     var defaultPayer = existing
@@ -326,6 +328,7 @@
       var isForeign = draft.currency !== homeCur;
       var rate = isForeign ? Number(draft.exchangeRate || 1) : 1;
       var usedBefore = usedRewardByCard[pm.id] || 0;
+      var usedRulesBefore = usedRuleRewardByCard[pm.id] || {};
       var calc = TabiNote.rewards.calculateExpenseReward(
         {
           amount: amt,
@@ -336,7 +339,8 @@
         pm,
         homeCur,
         currencies,
-        usedBefore
+        usedBefore,
+        usedRulesBefore
       );
 
       var fmt = function (v, opts) { return cur.formatMoney(v, homeCur, currencies, Object.assign({ decimals: 0 }, opts || {})); };
@@ -345,12 +349,21 @@
         : '';
 
       var capNote = '';
+      (calc.ruleBreakdowns || []).forEach(function (rb) {
+        if (rb.rewardCap !== null) {
+          var rAfter = (usedRulesBefore[rb.ruleKey] || 0) + rb.actualReward;
+          var rPct = rb.rewardCap > 0 ? Math.min(100, Math.round((rAfter / rb.rewardCap) * 100)) : 100;
+          capNote += rb.isCapped
+            ? '<div class="text-danger" style="font-weight:600;">⚠ 加碼「' + esc(rb.label) + '」觸及上限（' + esc(fmt(rb.rewardCap)) + '），超額 ' + esc(fmt(rb.cappedOutAmount)) + ' 不計</div>'
+            : '<div class="text-muted">加碼「' + esc(rb.label) + '」上限：' + esc(fmt(rAfter)) + ' / ' + esc(fmt(rb.rewardCap)) + ' (' + rPct + '%)</div>';
+        }
+      });
       if (pm.rewardCap !== null && pm.rewardCap !== undefined && pm.rewardCap !== '') {
         var afterUsed = usedBefore + calc.actualReward;
         var pct = Math.min(100, Math.round((afterUsed / Number(pm.rewardCap || 1)) * 100));
-        capNote = calc.isCapped
-          ? '<div class="text-danger" style="font-weight:600;">⚠ 此筆將觸及回饋上限（' + esc(fmt(pm.rewardCap)) + '），超額 ' + esc(fmt(calc.cappedOutAmount)) + ' 不計回饋</div>'
-          : '<div class="text-muted">刷此筆後回饋上限進度：' + esc(fmt(afterUsed)) + ' / ' + esc(fmt(pm.rewardCap)) + ' (' + pct + '%)</div>';
+        capNote += calc.isCardCapped
+          ? '<div class="text-danger" style="font-weight:600;">⚠ 卡片總回饋觸及上限（' + esc(fmt(pm.rewardCap)) + '）</div>'
+          : '<div class="text-muted">卡片總上限：' + esc(fmt(afterUsed)) + ' / ' + esc(fmt(pm.rewardCap)) + ' (' + pct + '%)</div>';
       }
 
       host.innerHTML =
