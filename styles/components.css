@@ -646,6 +646,16 @@
   border-radius: var(--radius-md);
 }
 
+.segmented-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.segmented-5 .seg-btn {
+  padding: 7px 3px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 .seg-btn {
   padding: 7px 6px;
   border-radius: 10px;

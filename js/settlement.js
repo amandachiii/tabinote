@@ -75,6 +75,15 @@
       return {};
     }
 
+    if (splitType === 'personal') {
+      var selfId = options.payerId && allMemberIds.indexOf(options.payerId) !== -1
+        ? options.payerId
+        : allMemberIds[0];
+      var own = {};
+      own[selfId] = roundTo(totalAmount, decimals);
+      return own;
+    }
+
     if (splitType === 'equal_all') {
       var weightsAll = {};
       allMemberIds.forEach(function (id) {

@@ -555,6 +555,24 @@ function assertApprox(actual, expected, eps, msg) {
   TabiNote.storage.markOnboarded();
   assertEq(TabiNote.storage.shouldShowWelcome(emptyFresh, 'local', ''), false, '完成引導後下次開啟不應重複顯示歡迎頁');
 
+  // 測試個人自付 (personal) 模式：由付款人 100% 負擔且不產生旅伴間債權債務
+  var personalShares = TabiNote.settlement.buildShares({
+    splitType: 'personal',
+    totalAmount: 2400,
+    payerId: 'm2',
+    allMemberIds: ['m1', 'm2', 'm3'],
+    decimals: 0
+  });
+  assertEq(personalShares.m2, 2400, '個人自付應由付款人 m2 全額負擔');
+  assertEq(Object.keys(personalShares).length, 1, '個人自付不應分攤給其他旅伴');
+  var personalBalances = TabiNote.settlement.calculateBalances(
+    [{ amount: 2400, currency: 'JPY', exchangeRate: 0.21, payerId: 'm2', splitType: 'full_behalf', shares: personalShares }],
+    [{ id: 'm1', name: 'A' }, { id: 'm2', name: 'B' }, { id: 'm3', name: 'C' }],
+    'TWD',
+    TabiNote.constants.DEFAULT_CURRENCIES
+  );
+  assertEq(TabiNote.settlement.simplifyDebts(personalBalances, 0).length, 0, '個人自付不應產生任何轉帳建議');
+
   delete globalThis.localStorage;
 })();
 

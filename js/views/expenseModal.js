@@ -84,6 +84,16 @@
       }
     }
 
+    var initialSplitType = 'personal';
+    if (existing) {
+      var existKeys = Object.keys(existing.shares || {}).filter(function (k) { return Number(existing.shares[k]) > 0; });
+      if (existing.splitType === 'personal' || (existing.splitType === 'full_behalf' && existKeys.length === 1 && existKeys[0] === existing.payerId)) {
+        initialSplitType = 'personal';
+      } else {
+        initialSplitType = existing.splitType || 'equal_all';
+      }
+    }
+
     var draft = {
       title: existing ? existing.title : '',
       amount: existing ? String(existing.amount) : '',
@@ -96,7 +106,7 @@
       date: existing ? existing.date : todayOrTripDate(state.trip),
       payerId: defaultPayer,
       paymentMethodId: defaultPm,
-      splitType: isSolo ? 'equal_all' : (existing ? existing.splitType : 'equal_all'),
+      splitType: isSolo ? 'personal' : initialSplitType,
       selectedIds: initialSelectedIds,
       behalfMemberId: initialBehalfId,
       customShares: initialCustomShares,
@@ -179,7 +189,8 @@
       var splitSectionBlock = !isSolo
         ? '<div class="form-group">' +
             '<span class="form-label">分帳 / 代墊方式</span>' +
-            '<div class="segmented" id="exp-split-tabs">' +
+            '<div class="segmented segmented-5" id="exp-split-tabs">' +
+              '<button type="button" class="seg-btn" data-split="personal">個人自付</button>' +
               '<button type="button" class="seg-btn" data-split="equal_all">全員平分</button>' +
               '<button type="button" class="seg-btn" data-split="equal_selected">指定平分</button>' +
               '<button type="button" class="seg-btn" data-split="full_behalf">單人代墊</button>' +
@@ -363,6 +374,17 @@
       var totalAmt = Number(draft.amount || 0);
       var meta = cur.getCurrencyMeta(currencies, draft.currency);
       var dec = typeof meta.decimals === 'number' ? meta.decimals : 0;
+
+      if (draft.splitType === 'personal') {
+        var payerObj = state.members.find(function (m) { return m.id === draft.payerId; }) || state.members[0];
+        var payerName = (payerObj && payerObj.name) || '我';
+        splitHost.innerHTML =
+          '<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.86rem;">' +
+            '<span>' + esc(payerName) + ' 個人支出 · 不分帳</span>' +
+            '<strong class="num">' + esc(cur.formatMoney(totalAmt, draft.currency, currencies, { decimals: dec })) + '</strong>' +
+          '</div>';
+        return;
+      }
 
       if (draft.splitType === 'equal_all') {
         var per = state.members.length > 0 && totalAmt > 0
@@ -1102,6 +1124,7 @@
         if (pmSelect) pmSelect.innerHTML = buildPmOptionsHtml();
         updateRateAndHomePreview();
         updateRewardPreview();
+        renderSplitPanel();
       });
     }
 
@@ -1197,6 +1220,7 @@
         shares = settleMod.buildShares({
           splitType: draft.splitType,
           totalAmount: amt,
+          payerId: draft.payerId,
           allMemberIds: allMemberIds,
           selectedIds: draft.selectedIds,
           behalfMemberId: draft.behalfMemberId,
@@ -1204,6 +1228,11 @@
           decimals: dec
         });
       }
+
+      // 儲存時將 personal 對應為資料庫既有合法值 full_behalf（shares 僅含付款人本人即代表個人自付）
+      var persistedSplitType = isSolo
+        ? 'equal_all'
+        : (draft.splitType === 'personal' ? 'full_behalf' : draft.splitType);
 
       var saved = {
         id: existing ? existing.id : ('exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
@@ -1216,7 +1245,7 @@
         exchangeRate: rate,
         payerId: draft.payerId,
         paymentMethodId: draft.paymentMethodId,
-        splitType: isSolo ? 'equal_all' : draft.splitType,
+        splitType: persistedSplitType,
         shares: shares,
         note: draft.note.trim(),
         receiptPhoto: draft.receiptPhoto || null,

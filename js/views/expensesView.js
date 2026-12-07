@@ -5,6 +5,9 @@
 
   function getSplitLabel(exp, memberMap) {
     var shareIds = Object.keys(exp.shares || {}).filter(function (k) { return Number(exp.shares[k]) > 0; });
+    if (exp.splitType === 'personal' || (exp.splitType === 'full_behalf' && shareIds.length === 1 && shareIds[0] === exp.payerId)) {
+      return { text: '個人自付', badgeClass: 'badge-neutral' };
+    }
     if (exp.splitType === 'full_behalf') {
       var targetId = shareIds[0];
       var targetName = (memberMap[targetId] && memberMap[targetId].name) || '旅伴';
