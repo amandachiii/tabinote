@@ -603,6 +603,27 @@ function assertApprox(actual, expected, eps, msg) {
   assertEq(TabiNote.views.filterExpensesByScope(mixedExpenses, 'group').length, 2, '團體花費應只包含平分與幫旅伴代墊 2 筆');
   assertEq(TabiNote.views.filterExpensesByScope(mixedExpenses, 'personal').length, 2, '個人花費應包含私密與個人自付 2 筆');
 
+  // 測試最後 1 趟為雲端旅程時仍可刪除，並自動補上空白本機旅程不致清單為空
+  var soloCloudMem = {};
+  globalThis.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(soloCloudMem, k) ? soloCloudMem[k] : null; },
+    setItem: function (k, v) { soloCloudMem[k] = String(v); },
+    removeItem: function (k) { delete soloCloudMem[k]; }
+  };
+  var onlyCloud = TabiNote.sampleData.createEmptyState('group', 'matcha');
+  onlyCloud.trip.name = '唯一雲端旅程';
+  onlyCloud.cloud = { tripId: 'uuid-only', shareCode: 'tabi-only123456', isOwner: true };
+  var savedOnlyCloud = TabiNote.storage.saveLocalState(onlyCloud);
+  // 移除初始化預設的空白旅程，確保清單只剩 1 趟雲端旅程
+  var allNow = TabiNote.storage.listTrips();
+  allNow.forEach(function (e) {
+    if (e.localId !== savedOnlyCloud.localId) TabiNote.storage.deleteTripFromList(e.localId);
+  });
+  assertEq(TabiNote.storage.listTrips().length, 1, '此時清單應僅剩 1 趟雲端旅程');
+  var delOnlyCloud = TabiNote.storage.deleteTripFromList(savedOnlyCloud.localId);
+  assertEq(delOnlyCloud.deleted, true, '最後 1 趟雲端旅程應可成功刪除');
+  assertEq(Boolean(delOnlyCloud.activeState.cloud && delOnlyCloud.activeState.cloud.shareCode), false, '刪除唯一雲端旅程後應自動切換至全新本機旅程');
+
   delete globalThis.localStorage;
 })();
 

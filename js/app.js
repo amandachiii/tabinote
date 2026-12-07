@@ -452,15 +452,29 @@
       },
       onDeleteTrip: function (localId) {
         TabiNote.storage.stopRealtime();
-        var res = TabiNote.storage.deleteTripFromList(localId);
-        if (res.deleted) {
-          appState = res.activeState;
-          expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
-          resetAnalyticsFilter();
-          renderAll();
-          if (TabiNote.storage.isCloudActive(appState)) bindRealtime();
-          showToast('已從本機清單移除該旅程');
-        }
+        return TabiNote.storage.deleteTrip(localId)
+          .then(function (res) {
+            if (res && res.deleted) {
+              appState = res.activeState;
+              expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
+              resetAnalyticsFilter();
+              if (appState.trip.mode === 'solo' && currentTab === 'settlement') currentTab = 'expenses';
+              renderAll();
+              if (TabiNote.storage.isCloudActive(appState)) bindRealtime();
+              if (res.cloudAction === 'deleted') {
+                showToast('已刪除雲端旅程');
+              } else if (res.cloudAction === 'left') {
+                showToast('已退出該雲端旅程');
+              } else {
+                showToast('已移除本機旅程');
+              }
+            }
+          })
+          .catch(function (err) {
+            if (TabiNote.storage.isCloudActive(appState)) bindRealtime();
+            showToast('刪除失敗：' + ((err && err.message) || '請稍後再試'), true);
+            throw err;
+          });
       },
       onCreateTrip: function (newState, opts) {
         TabiNote.storage.stopRealtime();

@@ -314,7 +314,8 @@
               cloud: {
                 tripId: tripId,
                 shareCode: tripRow.share_code,
-                myMemberId: myMemberId
+                myMemberId: myMemberId,
+                isOwner: Boolean(tripRow.created_by && info.user && tripRow.created_by === info.user.id)
               },
               trip: rowToTrip(tripRow),
               members: (results[0].data || []).map(rowToMember),
@@ -478,7 +479,7 @@
                   if (results[i].error) throw new Error(results[i].error.message);
                 }
                 return {
-                  cloud: { tripId: tripId, shareCode: shareCode, myMemberId: initialMemberId },
+                  cloud: { tripId: tripId, shareCode: shareCode, myMemberId: initialMemberId, isOwner: true },
                   trip: state.trip,
                   members: clonedMembers,
                   paymentMethods: clonedPMs,
@@ -635,6 +636,48 @@
     });
   }
 
+  function removeCloudTrip(url, anonKey, tripId) {
+    return requireSession(url, anonKey).then(function (info) {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('trips')
+        .select('id, created_by')
+        .eq('id', tripId)
+        .maybeSingle()
+        .then(function (tripRes) {
+          if (tripRes.error) throw new Error(tripRes.error.message);
+          if (!tripRes.data) {
+            return client
+              .from('trip_users')
+              .delete()
+              .eq('trip_id', tripId)
+              .eq('user_id', info.user.id)
+              .then(function () { return { action: 'deleted' }; });
+          }
+          if (tripRes.data.created_by === info.user.id) {
+            return client
+              .from('trips')
+              .delete()
+              .eq('id', tripId)
+              .eq('created_by', info.user.id)
+              .then(function (res) {
+                if (res.error) throw new Error(res.error.message);
+                return { action: 'deleted' };
+              });
+          }
+          return client
+            .from('trip_users')
+            .delete()
+            .eq('trip_id', tripId)
+            .eq('user_id', info.user.id)
+            .then(function (res) {
+              if (res.error) throw new Error(res.error.message);
+              return { action: 'left' };
+            });
+        });
+    });
+  }
+
   // ---- Realtime Broadcast 即時同步 ----
 
   function getOrCreateSyncChannel(url, anonKey, shareCode) {
@@ -737,6 +780,7 @@
     deleteExpense: deleteExpense,
     setSettledTransfer: setSettledTransfer,
     updateMyTripMember: updateMyTripMember,
+    removeCloudTrip: removeCloudTrip,
     notifyTripUpdated: notifyTripUpdated,
     subscribeTripChanges: subscribeTripChanges
   };

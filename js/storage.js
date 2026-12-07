@@ -173,18 +173,52 @@
 
   function deleteTripFromList(localId) {
     var store = readMultiStore();
-    if (store.order.length <= 1 || !store.trips[localId]) {
+    var target = store.trips[localId];
+    if (!target) {
+      return { deleted: false, activeState: JSON.parse(JSON.stringify(store.trips[store.activeId])) };
+    }
+    var isTargetCloud = Boolean(target.cloud && (target.cloud.tripId || target.cloud.shareCode));
+    if (store.order.length <= 1 && !isTargetCloud) {
       return { deleted: false, activeState: JSON.parse(JSON.stringify(store.trips[store.activeId])) };
     }
     delete store.trips[localId];
     store.order = store.order.filter(function (id) { return id !== localId; });
-    if (store.activeId === localId) {
+    if (store.order.length === 0) {
+      var fresh = normalizeState(TabiNote.sampleData.createEmptyState());
+      store.trips[fresh.localId] = fresh;
+      store.order = [fresh.localId];
+      store.activeId = fresh.localId;
+    } else if (store.activeId === localId) {
       store.activeId = store.order[0];
     }
     writeMultiStore(store);
     var active = JSON.parse(JSON.stringify(store.trips[store.activeId]));
     setUrlTripCode((active.cloud && active.cloud.shareCode) || '');
     return { deleted: true, activeState: active };
+  }
+
+  function deleteTrip(localId) {
+    var store = readMultiStore();
+    var target = store.trips[localId];
+    if (!target) {
+      return Promise.resolve({
+        deleted: false,
+        activeState: JSON.parse(JSON.stringify(store.trips[store.activeId])),
+        cloudAction: null
+      });
+    }
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    var hasCloudId = Boolean(target.cloud && target.cloud.tripId);
+    if (hasCloudId && cfg.isConfigured && currentUser && TabiNote.supabaseClient.hasSdk()) {
+      return TabiNote.supabaseClient
+        .removeCloudTrip(cfg.url, cfg.anonKey, target.cloud.tripId)
+        .then(function (cloudRes) {
+          var res = deleteTripFromList(localId);
+          return Object.assign(res, { cloudAction: (cloudRes && cloudRes.action) || 'deleted' });
+        });
+    }
+    var localRes = deleteTripFromList(localId);
+    return Promise.resolve(Object.assign(localRes, { cloudAction: null }));
   }
 
   // ---- Auth 狀態與待加入邀請碼 ----
@@ -759,6 +793,7 @@
     addTripToList: addTripToList,
     switchToTrip: switchToTrip,
     deleteTripFromList: deleteTripFromList,
+    deleteTrip: deleteTrip,
     getAuthUser: getAuthUser,
     setAuthUser: setAuthUser,
     getPendingInviteCode: getPendingInviteCode,

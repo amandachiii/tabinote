@@ -22,6 +22,7 @@
     var constants = TabiNote.constants;
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     var confirmDeleteId = null;
+    var deletingId = null;
 
     var startDef = todayIso();
     var endDef = addDaysIso(startDef, 4);
@@ -60,7 +61,11 @@
         return acc + cur.convertToHome(exp.amount, exp.exchangeRate, homeCur, currencies);
       }, 0);
       var isCloud = Boolean(st.cloud && st.cloud.shareCode);
+      var isCloudOwner = isCloud && st.cloud.isOwner !== false;
       var isConfirming = confirmDeleteId === entry.localId;
+      var isDeleting = deletingId === entry.localId;
+      var confirmLabel = isCloud ? (isCloudOwner ? '確認刪除雲端？' : '確認退出？') : '確認移除？';
+      var delTitle = isCloud ? (isCloudOwner ? '刪除雲端旅程' : '退出此雲端旅程') : '從本機移除';
 
       return (
         '<div class="trip-list-card' + (entry.isActive ? ' active' : '') + '">' +
@@ -85,8 +90,8 @@
             '</div>' +
           '</button>' +
           (canDelete
-            ? '<button type="button" class="btn btn-sm ' + (isConfirming ? 'btn-danger-soft' : 'btn-ghost') + ' trip-del-btn" data-delete-trip="' + esc(entry.localId) + '" title="從本機清單移除">' +
-                (isConfirming ? '確認移除？' : ui.icon('trash', 15)) +
+            ? '<button type="button" class="btn btn-sm ' + (isConfirming ? 'btn-danger-soft' : 'btn-ghost') + ' trip-del-btn" data-delete-trip="' + esc(entry.localId) + '" title="' + esc(delTitle) + '"' + (isDeleting ? ' disabled' : '') + '>' +
+                (isDeleting ? '處理中...' : (isConfirming ? confirmLabel : ui.icon('trash', 15))) +
               '</button>'
             : '') +
         '</div>'
@@ -95,7 +100,7 @@
 
     function renderListTab() {
       var list = TabiNote.storage.listTrips();
-      var canDelete = list.length > 1;
+      var canDeleteLocal = list.length > 1;
       var cloudEntries = list.filter(function (e) { return Boolean(e.state.cloud && e.state.cloud.shareCode); });
       var localEntries = list.filter(function (e) { return !(e.state.cloud && e.state.cloud.shareCode); });
 
@@ -110,7 +115,7 @@
               '</button>' +
             '</div>' +
             (cloudEntries.length > 0
-              ? '<div class="trip-list-stack">' + cloudEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>'
+              ? '<div class="trip-list-stack">' + cloudEntries.map(function (e) { return renderTripCard(e, true); }).join('') + '</div>'
               : '<div class="sub-card text-muted" style="font-size:0.82rem;">尚無雲端旅程</div>') +
           '</div>'
         : '';
@@ -122,7 +127,7 @@
                 '<span class="sync-dot"></span> 本機旅程 · ' + localEntries.length + ' 趟' +
               '</span>' +
             '</div>' +
-            '<div class="trip-list-stack">' + localEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>' +
+            '<div class="trip-list-stack">' + localEntries.map(function (e) { return renderTripCard(e, canDeleteLocal); }).join('') + '</div>' +
           '</div>'
         : '';
 
@@ -335,10 +340,17 @@
       panel.querySelectorAll('[data-delete-trip]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var lid = btn.getAttribute('data-delete-trip');
+          if (deletingId) return;
           if (confirmDeleteId === lid) {
             confirmDeleteId = null;
-            ctx.onDeleteTrip(lid);
+            deletingId = lid;
             render();
+            Promise.resolve(ctx.onDeleteTrip(lid))
+              .catch(function () {})
+              .then(function () {
+                deletingId = null;
+                render();
+              });
           } else {
             confirmDeleteId = lid;
             render();
