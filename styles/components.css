@@ -141,6 +141,66 @@
   border-radius: var(--radius-sm);
 }
 
+.btn-google {
+  background: #FFFFFF;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-xs);
+}
+
+.btn-google:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-border);
+}
+
+.auth-user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.auth-user-pill img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.invite-banner-wrap {
+  width: 100%;
+  max-width: var(--max-content-width);
+  margin: 14px auto 0;
+  padding: 0 16px;
+}
+
+@media (min-width: 880px) {
+  .invite-banner-wrap {
+    padding: 0 28px;
+  }
+}
+
+.advanced-details {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  padding: 10px 13px;
+}
+
+.advanced-details summary {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
 .btn-block {
   width: 100%;
 }

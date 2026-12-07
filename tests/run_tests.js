@@ -211,9 +211,10 @@ function assertApprox(actual, expected, eps, msg) {
   assertEq(tripBack.homeCurrency, sample.trip.homeCurrency, 'trip 往返映射本幣一致');
 
   var cardOrig = sample.paymentMethods[2];
-  var cardBack = sb.rowToPaymentMethod(sb.paymentMethodToRow(cardOrig, 'uuid-1', 2));
+  var cardBack = sb.rowToPaymentMethod(sb.paymentMethodToRow(cardOrig, 'uuid-1', 2, 'auth-uid-1'));
   assertEq(cardBack.overseasRate, cardOrig.overseasRate, 'card 海外回饋率往返映射一致');
   assertEq(cardBack.ownerId, cardOrig.ownerId, 'card 持卡人 ownerId 往返映射一致');
+  assertEq(cardBack.ownerUserId, 'auth-uid-1', 'card 資料庫持卡帳號 ownerUserId 往返映射一致');
   assertEq(cardBack.rewardCap, cardOrig.rewardCap, 'card 回饋上限往返映射一致');
   assertEq(cardBack.bonusRules.length, cardOrig.bonusRules.length, 'card 加碼規則往返映射一致');
 

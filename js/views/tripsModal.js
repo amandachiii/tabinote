@@ -35,6 +35,8 @@
       return !pm.ownerId || pm.ownerId === currentViewerId;
     });
 
+    var currentUser = TabiNote.storage.getAuthUser();
+
     var draft = {
       mode: 'group',
       name: '',
@@ -44,7 +46,7 @@
       themeColor: 'matcha',
       membersText: ['我', '旅伴 A'],
       reuseMyCards: reusableCards.length > 0,
-      uploadToCloud: Boolean(cfg.isConfigured)
+      uploadToCloud: Boolean(cfg.isConfigured && currentUser)
     };
 
     function renderListTab() {
@@ -95,13 +97,20 @@
       }).join('');
 
       var joinRowHtml = cfg.isConfigured
-        ? '<div class="sub-card">' +
-            '<strong style="font-size:0.86rem;">加入朋友分享的雲端旅程</strong>' +
-            '<div style="display:flex;gap:8px;">' +
-              '<input type="text" class="input" id="trips-join-code" placeholder="輸入邀請碼（例如 tabi-xxxxxxxxxx）" />' +
-              '<button type="button" class="btn btn-secondary" id="trips-join-btn">加入</button>' +
-            '</div>' +
-          '</div>'
+        ? (currentUser
+          ? '<div class="sub-card">' +
+              '<strong style="font-size:0.86rem;">加入朋友分享的雲端旅程</strong>' +
+              '<div style="display:flex;gap:8px;">' +
+                '<input type="text" class="input" id="trips-join-code" placeholder="輸入邀請碼（例如 tabi-xxxxxxxxxx）" />' +
+                '<button type="button" class="btn btn-secondary" id="trips-join-btn">加入</button>' +
+              '</div>' +
+            '</div>'
+          : '<div class="sub-card">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<span class="text-muted" style="font-size:0.82rem;">使用 Google 帳號登入後，可自動同步你所有雲端旅程並加入旅伴邀請。</span>' +
+                '<button type="button" class="btn btn-google btn-sm" id="trips-google-login-btn">' + ui.icon('google', 16) + ' 使用 Google 登入</button>' +
+              '</div>' +
+            '</div>')
         : '';
 
       return (
@@ -207,12 +216,14 @@
                   '<span>沿用我現有的 ' + reusableCards.length + ' 張信用卡與回饋規則（免重設）</span>' +
                 '</label>'
               : '') +
-            (cfg.isConfigured
+            (cfg.isConfigured && currentUser
               ? '<label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;cursor:pointer;">' +
                   '<input type="checkbox" id="new-trip-cloud-sync"' + (draft.uploadToCloud ? ' checked' : '') + ' />' +
                   '<span>建立後立即同步至 Supabase 雲端並產生分享邀請碼</span>' +
                 '</label>'
-              : '') +
+              : (cfg.isConfigured
+                ? '<div class="text-soft" style="font-size:0.78rem;">提示：先登入 Google 帳號即可於建立旅程時直接同步至雲端與旅伴共用。</div>'
+                : '')) +
           '</div>' +
         '</form>'
       );
@@ -306,6 +317,11 @@
             .then(function () { ctx.onClose(); })
             .catch(function () { render(); });
         });
+      }
+
+      var tripsGoogleBtn = panel.querySelector('#trips-google-login-btn');
+      if (tripsGoogleBtn && typeof ctx.onGoogleSignIn === 'function') {
+        tripsGoogleBtn.addEventListener('click', ctx.onGoogleSignIn);
       }
 
       // Create tab events

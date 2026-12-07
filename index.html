@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="styles/tokens.css?v=20261207d" />
   <link rel="stylesheet" href="styles/base.css?v=20261207d" />
   <link rel="stylesheet" href="styles/layout.css?v=20261207d" />
-  <link rel="stylesheet" href="styles/components.css?v=20261207l" />
+  <link rel="stylesheet" href="styles/components.css?v=20261207m" />
 
   <!-- Supabase JS v2 (固定版本；若處於離線環境將自動安全降級為本機模式) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
@@ -29,20 +29,20 @@
   <script defer src="js/settlement.js?v=20261207i"></script>
   <script defer src="js/sampleData.js?v=20261207d"></script>
   <script defer src="js/receiptAi.js?v=20261207d"></script>
-  <script defer src="js/supabaseClient.js?v=20261207k"></script>
-  <script defer src="js/storage.js?v=20261207l"></script>
+  <script defer src="js/supabaseClient.js?v=20261207m"></script>
+  <script defer src="js/storage.js?v=20261207m"></script>
 
   <!-- UI 圖示、SVG 圖表與視圖模組 -->
-  <script defer src="js/icons.js?v=20261207d"></script>
+  <script defer src="js/icons.js?v=20261207m"></script>
   <script defer src="js/charts.js?v=20261207e"></script>
-  <script defer src="js/views/expensesView.js?v=20261207d"></script>
-  <script defer src="js/views/analyticsView.js?v=20261207e"></script>
+  <script defer src="js/views/expensesView.js?v=20261207m"></script>
+  <script defer src="js/views/analyticsView.js?v=20261207m"></script>
   <script defer src="js/views/rewardsView.js?v=20261207d"></script>
   <script defer src="js/views/settlementView.js?v=20261207d"></script>
   <script defer src="js/views/expenseModal.js?v=20261207i"></script>
-  <script defer src="js/views/settingsModal.js?v=20261207d"></script>
-  <script defer src="js/views/tripsModal.js?v=20261207l"></script>
-  <script defer src="js/app.js?v=20261207l"></script>
+  <script defer src="js/views/settingsModal.js?v=20261207m"></script>
+  <script defer src="js/views/tripsModal.js?v=20261207m"></script>
+  <script defer src="js/app.js?v=20261207m"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -97,6 +97,7 @@
 
           <div class="topbar-actions">
             <div class="identity-select-wrap" id="identity-wrap" title="選擇目前操作身分（記帳時預設付款人）"></div>
+            <div id="auth-action-host"></div>
             <button type="button" class="icon-btn" id="header-share-btn" title="分享旅程與雲端同步" aria-label="分享旅程與雲端同步">
               <span class="icon" style="width:18px;height:18px;" data-icon="share"></span>
             </button>
@@ -107,6 +108,7 @@
         </div>
       </header>
 
+      <div id="invite-banner-host"></div>
       <main class="page-content" id="page-content"></main>
     </div>
   </div>

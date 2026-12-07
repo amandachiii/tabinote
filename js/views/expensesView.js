@@ -234,9 +234,9 @@
             }
           }
 
-          var pmLabel = (pm && pm.name) || '未指定';
-          // 旅伴模式下若不是自己刷的信用卡，避免顯示他人詳細卡片資訊，改顯示「信用卡」保持清爽隱私
-          if (!isSolo && pm && pm.type === 'card' && exp.payerId !== activeMemberId) {
+          var pmLabel = (pm && pm.name) || '信用卡';
+          // 旅伴模式下若不是自己刷的信用卡（或該卡片由資料庫 RLS 隱藏），統一顯示「信用卡」保護隱私
+          if (!isSolo && (!pm || (pm.type === 'card' && exp.payerId !== activeMemberId))) {
             pmLabel = '信用卡';
           }
 

@@ -13,6 +13,7 @@
   var appState = null;
   var currentTab = 'expenses';
   var activeMemberId = null;
+  var pendingInviteCode = '';
   var expenseFilters = {
     search: '',
     category: 'all',
@@ -150,12 +151,54 @@
     });
   }
 
+  function handleGoogleSignIn() {
+    TabiNote.storage.signInWithGoogle().catch(function (err) {
+      showToast('Google 登入失敗：' + ((err && err.message) || '請確認 Supabase 已啟用 Google 登入'), true);
+    });
+  }
+
+  function handleGoogleSignOut() {
+    return TabiNote.storage.signOutGoogle()
+      .then(function () {
+        renderAll();
+        showToast('已登出 Google 帳號（本機資料仍保留）');
+      })
+      .catch(function (err) {
+        showToast('登出失敗：' + ((err && err.message) || ''), true);
+      });
+  }
+
+  function renderPendingInviteBanner() {
+    var host = document.getElementById('invite-banner-host');
+    if (!host) return;
+    var user = TabiNote.storage.getAuthUser();
+    if (!pendingInviteCode || user) {
+      host.innerHTML = '';
+      return;
+    }
+    var ui = TabiNote.ui;
+    var esc = ui.escapeHtml;
+    host.innerHTML =
+      '<div class="invite-banner-wrap">' +
+        '<div class="status-banner">' +
+          '<div>' +
+            '<div style="font-weight:700;font-size:0.94rem;">收到旅伴的旅程邀請（' + esc(pendingInviteCode) + '）</div>' +
+            '<div class="text-muted" style="font-size:0.8rem;">請先使用 Google 帳號登入，登入後會自動為你加入這趟雲端旅程並即時同步。</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-google btn-sm" id="banner-google-login-btn">' + ui.icon('google', 16) + ' 使用 Google 登入並加入</button>' +
+        '</div>' +
+      '</div>';
+    var btn = host.querySelector('#banner-google-login-btn');
+    if (btn) btn.addEventListener('click', handleGoogleSignIn);
+  }
+
   function renderHeader() {
     var ui = TabiNote.ui;
     var esc = ui.escapeHtml;
     var isSolo = appState.trip.mode === 'solo';
     var dateStatus = TabiNote.settlement.getTripDateStatus(appState.trip);
     var isCloud = TabiNote.storage.isCloudActive(appState);
+    var authUser = TabiNote.storage.getAuthUser();
 
     var nameEl = document.getElementById('header-trip-name');
     if (nameEl) nameEl.textContent = appState.trip.name || '我的旅程';
@@ -170,9 +213,35 @@
     if (syncBadge) {
       syncBadge.innerHTML = isCloud
         ? '<span class="sync-dot online"></span><span>雲端同步 · ' + esc(appState.cloud.shareCode) + '</span>'
-        : '<span class="sync-dot"></span><span>本機模式</span>';
+        : '<span class="sync-dot"></span><span>' + (authUser ? '本機旅程' : '本機模式') + '</span>';
       syncBadge.className = 'badge ' + (isCloud ? 'badge-accent' : 'badge-neutral');
     }
+
+    var authHost = document.getElementById('auth-action-host');
+    if (authHost) {
+      if (authUser) {
+        authHost.innerHTML =
+          '<button type="button" class="auth-user-pill" id="header-auth-btn" title="點擊管理 Google 帳號與雲端同步">' +
+            (authUser.avatarUrl
+              ? '<img src="' + esc(authUser.avatarUrl) + '" alt="" />'
+              : '<span class="avatar" style="width:22px;height:22px;font-size:0.7rem;background:var(--accent);">' + esc((authUser.name || 'G').slice(0, 1)) + '</span>') +
+            '<span>' + esc(authUser.name) + '</span>' +
+          '</button>';
+        authHost.querySelector('#header-auth-btn').addEventListener('click', function () {
+          openSettings('cloud');
+        });
+      } else if (TabiNote.config.getRuntimeSupabaseConfig().isConfigured) {
+        authHost.innerHTML =
+          '<button type="button" class="btn btn-google btn-sm" id="header-google-btn">' +
+            ui.icon('google', 15) + '<span>Google 登入</span>' +
+          '</button>';
+        authHost.querySelector('#header-google-btn').addEventListener('click', handleGoogleSignIn);
+      } else {
+        authHost.innerHTML = '';
+      }
+    }
+
+    renderPendingInviteBanner();
 
     var metaEl = document.getElementById('header-trip-meta');
     if (metaEl) {
@@ -298,6 +367,7 @@
       onClose: function () { closeModal('trips-modal-backdrop'); },
       onPreviewTheme: function (themeId) { applyTheme(themeId); },
       onToast: showToast,
+      onGoogleSignIn: handleGoogleSignIn,
       onSwitchTrip: function (localId) {
         if (localId === appState.localId) return;
         TabiNote.storage.stopRealtime();
@@ -449,6 +519,8 @@
       onClose: function () { closeModal('settings-modal-backdrop'); },
       onPreviewTheme: function (themeId) { applyTheme(themeId); },
       onToast: showToast,
+      onGoogleSignIn: handleGoogleSignIn,
+      onGoogleSignOut: handleGoogleSignOut,
       onCopyText: copyToClipboard,
       onSaveSettings: function (updatedState) {
         appState.trip = updatedState.trip;
@@ -688,10 +760,13 @@
 
     TabiNote.storage.initLoad().then(function (res) {
       appState = res.state;
+      pendingInviteCode = res.pendingInviteCode || '';
       renderAll();
       if (res.mode === 'cloud') {
         bindRealtime();
-        showToast('已連線雲端旅程「' + appState.trip.name + '」');
+        showToast('已同步 Google 雲端旅程「' + appState.trip.name + '」');
+      } else if (res.user) {
+        showToast('歡迎回來，' + res.user.name + '！');
       } else if (res.notice) {
         showToast(res.notice, true);
       }

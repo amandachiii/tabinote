@@ -259,7 +259,7 @@
     var pmMap = {};
     state.paymentMethods.forEach(function (pm) { pmMap[pm.id] = pm; });
 
-    // 付款方式分布
+    // 付款方式分布（包含資料庫 RLS 隱藏的旅伴私人信用卡，統一彙整為「旅伴信用卡」）
     var pmTotals = {};
     state.paymentMethods.forEach(function (pm) { pmTotals[pm.id] = { pm: pm, totalHome: 0, count: 0 }; });
     filteredExpenses.forEach(function (exp) {
@@ -267,6 +267,16 @@
       if (pmTotals[exp.paymentMethodId]) {
         pmTotals[exp.paymentMethodId].totalHome += amt;
         pmTotals[exp.paymentMethodId].count += 1;
+      } else {
+        if (!pmTotals.__other_card) {
+          pmTotals.__other_card = {
+            pm: { id: '__other_card', type: 'card', name: '旅伴信用卡', color: '#8F9591' },
+            totalHome: 0,
+            count: 0
+          };
+        }
+        pmTotals.__other_card.totalHome += amt;
+        pmTotals.__other_card.count += 1;
       }
     });
     var pmRows = Object.keys(pmTotals)
@@ -315,8 +325,8 @@
         var isForeign = exp.currency !== homeCur;
         var payer = memberMap[exp.payerId];
         var pm = pmMap[exp.paymentMethodId];
-        var pmName = (pm && pm.name) || '未指定';
-        if (!isSolo && pm && pm.type === 'card' && exp.payerId !== activeMemberId) {
+        var pmName = (pm && pm.name) || '信用卡';
+        if (!isSolo && (!pm || (pm.type === 'card' && exp.payerId !== activeMemberId))) {
           pmName = '信用卡';
         }
 

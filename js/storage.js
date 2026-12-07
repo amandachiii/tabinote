@@ -6,10 +6,11 @@
   var LEGACY_STATE_KEY = 'tabinote_state_v1';
   var MULTI_STORE_KEY = 'tabinote_trips_v2';
   var ACTIVE_MEMBER_KEY = 'tabinote_active_member_v1';
-  var LAST_SHARE_CODE_KEY = 'tabinote_last_share_code_v1';
+  var PENDING_INVITE_KEY = 'tabinote_pending_invite_v1';
 
   var realtimeSub = null;
   var realtimeTimer = null;
+  var currentUser = null;
 
   function makeLocalTripId() {
     return 'lt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
@@ -53,7 +54,6 @@
         }
       }
 
-      // 無損遷移舊版單旅程快取 (tabinote_state_v1)
       var rawV1 = localStorage.getItem(LEGACY_STATE_KEY);
       if (rawV1) {
         var legacy = normalizeState(JSON.parse(rawV1));
@@ -88,9 +88,6 @@
       var active = store.activeId && store.trips[store.activeId];
       if (active) {
         localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify(active));
-        if (active.cloud && active.cloud.shareCode) {
-          localStorage.setItem(LAST_SHARE_CODE_KEY, active.cloud.shareCode);
-        }
       }
     } catch (_) {
       // ignore quota error
@@ -102,12 +99,11 @@
     return JSON.parse(JSON.stringify(store.trips[store.activeId]));
   }
 
-  function saveLocalState(state) {
+  function saveLocalState(state, keepActive) {
     var store = readMultiStore();
     var normalized = normalizeState(JSON.parse(JSON.stringify(state)), store.activeId);
     normalized.updatedAt = new Date().toISOString();
 
-    // 若這筆資料有 cloud.shareCode 且清單裡已有同一個 shareCode，沿用其 localId 避免重複項目
     if (normalized.cloud && normalized.cloud.shareCode) {
       var matchedId = store.order.find(function (id) {
         var t = store.trips[id];
@@ -122,14 +118,13 @@
     if (store.order.indexOf(normalized.localId) === -1) {
       store.order.unshift(normalized.localId);
     }
-    store.activeId = normalized.localId;
+    if (!keepActive) {
+      store.activeId = normalized.localId;
+    }
     writeMultiStore(store);
     return normalized;
   }
 
-  /**
-   * 列出所有已儲存的旅程摘要（依建立／排序顯示）
-   */
   function listTrips() {
     var store = readMultiStore();
     return store.order.map(function (id) {
@@ -142,9 +137,6 @@
     });
   }
 
-  /**
-   * 新增一趟獨立旅程（保留既有所有旅程不覆蓋）並切換為目前旅程
-   */
   function addTripToList(newState) {
     var store = readMultiStore();
     var copy = JSON.parse(JSON.stringify(newState));
@@ -160,14 +152,9 @@
     return JSON.parse(JSON.stringify(normalized));
   }
 
-  /**
-   * 切換至指定 localId 的旅程
-   */
   function switchToTrip(localId) {
     var store = readMultiStore();
-    if (!store.trips[localId]) {
-      return null;
-    }
+    if (!store.trips[localId]) return null;
     store.activeId = localId;
     writeMultiStore(store);
     var target = JSON.parse(JSON.stringify(store.trips[localId]));
@@ -175,9 +162,6 @@
     return target;
   }
 
-  /**
-   * 從本機清單中移除指定旅程（至少保留 1 趟旅程）
-   */
   function deleteTripFromList(localId) {
     var store = readMultiStore();
     if (store.order.length <= 1 || !store.trips[localId]) {
@@ -192,6 +176,56 @@
     var active = JSON.parse(JSON.stringify(store.trips[store.activeId]));
     setUrlTripCode((active.cloud && active.cloud.shareCode) || '');
     return { deleted: true, activeState: active };
+  }
+
+  // ---- Auth 狀態與待加入邀請碼 ----
+
+  function getAuthUser() {
+    return currentUser;
+  }
+
+  function setAuthUser(user) {
+    currentUser = user || null;
+  }
+
+  function getPendingInviteCode() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        return (sessionStorage.getItem(PENDING_INVITE_KEY) || '').trim();
+      }
+    } catch (_) {
+      return '';
+    }
+    return '';
+  }
+
+  function setPendingInviteCode(code) {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (code) sessionStorage.setItem(PENDING_INVITE_KEY, String(code).trim());
+        else sessionStorage.removeItem(PENDING_INVITE_KEY);
+      }
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  function signInWithGoogle() {
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    if (!cfg.isConfigured) {
+      return Promise.reject(new Error('尚未設定 Supabase 連線資訊。'));
+    }
+    var urlCode = getUrlTripCode();
+    if (urlCode) setPendingInviteCode(urlCode);
+    return TabiNote.supabaseClient.signInWithGoogle(cfg.url, cfg.anonKey);
+  }
+
+  function signOutGoogle() {
+    stopRealtime();
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    currentUser = null;
+    if (!cfg.isConfigured || !TabiNote.supabaseClient.hasSdk()) return Promise.resolve();
+    return TabiNote.supabaseClient.signOut(cfg.url, cfg.anonKey);
   }
 
   function getActiveMemberId(members) {
@@ -251,7 +285,7 @@
     if (!shareCode) return '';
     try {
       if (typeof window !== 'undefined' && window.location && window.location.protocol !== 'file:') {
-        var url = new URL(window.location.href);
+        var url = new URL(window.location.origin + window.location.pathname);
         url.searchParams.set('trip', shareCode);
         return url.toString();
       }
@@ -263,7 +297,14 @@
 
   function isCloudActive(state) {
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
-    return Boolean(cfg.isConfigured && state && state.cloud && state.cloud.tripId && state.cloud.shareCode);
+    return Boolean(
+      cfg.isConfigured &&
+      currentUser &&
+      state &&
+      state.cloud &&
+      state.cloud.tripId &&
+      state.cloud.shareCode
+    );
   }
 
   function stopRealtime() {
@@ -284,68 +325,160 @@
     if (!TabiNote.supabaseClient.hasSdk()) return;
 
     var localId = state.localId;
+    var tripId = state.cloud.tripId;
     realtimeSub = TabiNote.supabaseClient.subscribeTripChanges(
       cfg.url,
       cfg.anonKey,
       state.cloud.shareCode,
-      state.cloud.tripId,
+      tripId,
       function () {
         if (realtimeTimer) clearTimeout(realtimeTimer);
         realtimeTimer = setTimeout(function () {
           TabiNote.supabaseClient
-            .loadTripByShareCode(cfg.url, cfg.anonKey, state.cloud.shareCode)
+            .loadTripById(cfg.url, cfg.anonKey, tripId)
             .then(function (fresh) {
               fresh.localId = localId;
               var saved = saveLocalState(fresh);
               if (typeof onRemoteState === 'function') onRemoteState(saved);
             })
-            .catch(function () {
-              // keep cached local state on transient network drop
-            });
+            .catch(function () {});
         }, 280);
       }
     );
   }
 
   /**
-   * 啟動初始化：若網址帶有 ?trip=邀請碼 且已設定 Supabase，自動載入並加入多旅程清單
+   * 同步目前登入 Google 帳號名下的所有雲端旅程至本機多旅程清單（跨裝置無縫同步）
+   */
+  function syncUserCloudTripsToList() {
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    if (!cfg.isConfigured || !currentUser || !TabiNote.supabaseClient.hasSdk()) {
+      return Promise.resolve([]);
+    }
+    return TabiNote.supabaseClient.listMyCloudTrips(cfg.url, cfg.anonKey).then(function (cloudTrips) {
+      cloudTrips.forEach(function (ct) {
+        saveLocalState(ct, true);
+      });
+      return cloudTrips;
+    });
+  }
+
+  /**
+   * 啟動初始化：檢查 Google 登入狀態、處理 OAuth 回跳邀請碼、同步名下雲端旅程
    */
   function initLoad() {
     var local = loadLocalState();
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     var urlCode = getUrlTripCode();
-    var targetCode = urlCode || (local.cloud && local.cloud.shareCode) || '';
+    var pendingCode = urlCode || getPendingInviteCode();
 
-    if (cfg.isConfigured && targetCode && TabiNote.supabaseClient.hasSdk()) {
-      return TabiNote.supabaseClient
-        .loadTripByShareCode(cfg.url, cfg.anonKey, targetCode)
-        .then(function (cloudState) {
-          // 若是透過新的邀請碼加入，保存成清單中獨立旅程，不覆蓋原本本機旅程
-          var store = readMultiStore();
-          var existingId = store.order.find(function (id) {
-            var t = store.trips[id];
-            return t && t.cloud && t.cloud.shareCode === cloudState.cloud.shareCode;
-          });
-          cloudState.localId = existingId || makeLocalTripId();
-          var saved = saveLocalState(cloudState);
-          setUrlTripCode(saved.cloud.shareCode);
-          return { state: saved, mode: 'cloud', notice: null };
-        })
-        .catch(function (err) {
-          return {
-            state: local,
-            mode: 'local',
-            notice: urlCode ? ('雲端載入失敗，已切換本機資料：' + err.message) : null
-          };
-        });
+    if (!cfg.isConfigured || !TabiNote.supabaseClient.hasSdk()) {
+      return Promise.resolve({
+        state: local,
+        user: null,
+        mode: 'local',
+        pendingInviteCode: pendingCode || '',
+        notice: null
+      });
     }
 
-    return Promise.resolve({
-      state: local,
-      mode: 'local',
-      notice: urlCode && !cfg.isConfigured
-        ? '偵測到旅程邀請碼，請先至「設定 → 雲端與 AI 翻譯」填入 Supabase 資訊以載入此旅程。'
-        : null
+    return TabiNote.supabaseClient.getCurrentSession(cfg.url, cfg.anonKey).then(function (info) {
+      currentUser = info.user || null;
+
+      // 尚未登入 Google：保留本機離線模式；若有邀請碼則提示先登入 Google
+      if (!currentUser) {
+        if (urlCode) setPendingInviteCode(urlCode);
+        return {
+          state: local,
+          user: null,
+          mode: 'local',
+          pendingInviteCode: pendingCode || '',
+          notice: null
+        };
+      }
+
+      // 已登入 Google：若有待加入邀請碼，優先透過安全 RPC 加入並載入
+      var joinTask = pendingCode
+        ? TabiNote.supabaseClient
+            .loadTripByShareCode(cfg.url, cfg.anonKey, pendingCode)
+            .then(function (joined) {
+              setPendingInviteCode('');
+              var saved = saveLocalState(joined);
+              setUrlTripCode(saved.cloud.shareCode);
+              return saved;
+            })
+            .catch(function (err) {
+              setPendingInviteCode('');
+              return { _joinError: err.message };
+            })
+        : Promise.resolve(null);
+
+      return joinTask.then(function (joinedResult) {
+        var joinError = joinedResult && joinedResult._joinError ? joinedResult._joinError : null;
+        var activeAfterJoin = joinedResult && !joinError ? joinedResult : null;
+
+        return syncUserCloudTripsToList()
+          .catch(function () { return []; })
+          .then(function (cloudTrips) {
+            if (activeAfterJoin) {
+              return {
+                state: activeAfterJoin,
+                user: currentUser,
+                mode: 'cloud',
+                pendingInviteCode: '',
+                notice: null
+              };
+            }
+
+            // 若目前本機 active trip 對應到雲端，載入最新雲端版
+            if (local.cloud && local.cloud.tripId) {
+              return TabiNote.supabaseClient
+                .loadTripById(cfg.url, cfg.anonKey, local.cloud.tripId)
+                .then(function (fresh) {
+                  fresh.localId = local.localId;
+                  var saved = saveLocalState(fresh);
+                  setUrlTripCode(saved.cloud.shareCode);
+                  return {
+                    state: saved,
+                    user: currentUser,
+                    mode: 'cloud',
+                    pendingInviteCode: '',
+                    notice: joinError ? ('加入邀請碼失敗：' + joinError) : null
+                  };
+                })
+                .catch(function () {
+                  return {
+                    state: local,
+                    user: currentUser,
+                    mode: 'local',
+                    pendingInviteCode: '',
+                    notice: joinError ? ('加入邀請碼失敗：' + joinError) : null
+                  };
+                });
+            }
+
+            // 若本機還是空白新旅程且雲端已有屬於此帳號的旅程，自動切到最新雲端旅程
+            if ((!local.expenses || local.expenses.length === 0) && cloudTrips.length > 0) {
+              var latest = saveLocalState(cloudTrips[0]);
+              setUrlTripCode(latest.cloud.shareCode);
+              return {
+                state: latest,
+                user: currentUser,
+                mode: 'cloud',
+                pendingInviteCode: '',
+                notice: joinError ? ('加入邀請碼失敗：' + joinError) : null
+              };
+            }
+
+            return {
+              state: loadLocalState(),
+              user: currentUser,
+              mode: isCloudActive(local) ? 'cloud' : 'local',
+              pendingInviteCode: '',
+              notice: joinError ? ('加入邀請碼失敗：' + joinError) : null
+            };
+          });
+      });
     });
   }
 
@@ -400,7 +533,7 @@
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     var localId = state.localId;
     return TabiNote.supabaseClient
-      .loadTripByShareCode(cfg.url, cfg.anonKey, state.cloud.shareCode)
+      .loadTripById(cfg.url, cfg.anonKey, state.cloud.tripId)
       .then(function (fresh) {
         fresh.localId = localId;
         return saveLocalState(fresh);
@@ -410,7 +543,10 @@
   function uploadCurrentTripToCloud(state) {
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     if (!cfg.isConfigured) {
-      return Promise.reject(new Error('請先填入 Supabase Project URL 與 Publishable / Anon Key。'));
+      return Promise.reject(new Error('請先設定 Supabase 連線資訊。'));
+    }
+    if (!currentUser) {
+      return Promise.reject(new Error('請先使用 Google 帳號登入後再同步至雲端。'));
     }
     var localId = state.localId;
     return TabiNote.supabaseClient.createCloudTrip(cfg.url, cfg.anonKey, state).then(function (cloudState) {
@@ -424,7 +560,11 @@
   function joinCloudTrip(shareCode) {
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     if (!cfg.isConfigured) {
-      return Promise.reject(new Error('請先填入 Supabase Project URL 與 Publishable / Anon Key。'));
+      return Promise.reject(new Error('請先設定 Supabase 連線資訊。'));
+    }
+    if (!currentUser) {
+      setPendingInviteCode(shareCode);
+      return Promise.reject(new Error('請先使用 Google 帳號登入，登入後將自動為你加入此旅程。'));
     }
     return TabiNote.supabaseClient.loadTripByShareCode(cfg.url, cfg.anonKey, shareCode).then(function (cloudState) {
       var store = readMultiStore();
@@ -455,6 +595,13 @@
     addTripToList: addTripToList,
     switchToTrip: switchToTrip,
     deleteTripFromList: deleteTripFromList,
+    getAuthUser: getAuthUser,
+    setAuthUser: setAuthUser,
+    getPendingInviteCode: getPendingInviteCode,
+    setPendingInviteCode: setPendingInviteCode,
+    signInWithGoogle: signInWithGoogle,
+    signOutGoogle: signOutGoogle,
+    syncUserCloudTripsToList: syncUserCloudTripsToList,
     getActiveMemberId: getActiveMemberId,
     setActiveMemberId: setActiveMemberId,
     getUrlTripCode: getUrlTripCode,

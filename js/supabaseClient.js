@@ -2,10 +2,9 @@
   'use strict';
 
   var TabiNote = (root.TabiNote = root.TabiNote || {});
+  var authClientCache = { key: null, client: null };
+  var activeBroadcastChannels = {};
 
-  /**
-   * 產生 12 碼高熵旅程邀請碼（不含容易混淆的 0/O/1/I/l），符合 schema.sql char_length >= 8 規範
-   */
   function generateShareCode(prefix) {
     var alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
     var len = 10;
@@ -27,8 +26,8 @@
 
   // ---- 資料列 (snake_case) <-> 前端模型 (camelCase) 轉換器 ----
 
-  function tripToRow(trip, shareCode) {
-    return {
+  function tripToRow(trip, shareCode, createdBy) {
+    var row = {
       share_code: shareCode,
       name: trip.name,
       mode: trip.mode === 'solo' ? 'solo' : 'group',
@@ -38,6 +37,8 @@
       home_currency: trip.homeCurrency || 'TWD',
       currencies: trip.currencies || {}
     };
+    if (createdBy) row.created_by = createdBy;
+    return row;
   }
 
   function rowToTrip(row) {
@@ -70,7 +71,7 @@
     };
   }
 
-  function paymentMethodToRow(pm, tripId, idx) {
+  function paymentMethodToRow(pm, tripId, idx, ownerUserId) {
     return {
       id: pm.id,
       trip_id: tripId,
@@ -78,6 +79,7 @@
       name: pm.name,
       color: pm.color || '#5C7C6B',
       owner_id: pm.type === 'card' ? (pm.ownerId || null) : null,
+      owner_user_id: pm.type === 'card' ? (pm.ownerUserId || ownerUserId || null) : null,
       domestic_rate: pm.type === 'card' ? Number(pm.domesticRate || 0) : 0,
       overseas_rate: pm.type === 'card' ? Number(pm.overseasRate || 0) : 0,
       fx_fee_rate: pm.type === 'card' ? Number(pm.fxFeeRate !== undefined ? pm.fxFeeRate : 1.5) : 0,
@@ -98,6 +100,7 @@
     };
     if (row.type === 'card') {
       base.ownerId = row.owner_id || null;
+      base.ownerUserId = row.owner_user_id || null;
       base.domesticRate = Number(row.domestic_rate || 0);
       base.overseasRate = Number(row.overseas_rate || 0);
       base.fxFeeRate = Number(row.fx_fee_rate !== undefined ? row.fx_fee_rate : 1.5);
@@ -150,297 +153,473 @@
     };
   }
 
-  // ---- Supabase SDK 操作封裝 ----
+  function normalizeAuthUser(user) {
+    if (!user) return null;
+    var meta = user.user_metadata || {};
+    return {
+      id: user.id,
+      email: user.email || '',
+      name: meta.full_name || meta.name || (user.email ? user.email.split('@')[0] : '旅人'),
+      avatarUrl: meta.avatar_url || meta.picture || ''
+    };
+  }
+
+  // ---- Supabase Auth 與單例 Client ----
 
   function hasSdk() {
     return Boolean(root.supabase && typeof root.supabase.createClient === 'function');
   }
 
-  function buildClient(url, anonKey, shareCode) {
+  function getAuthClient(url, anonKey) {
     if (!hasSdk()) {
       throw new Error('無法載入 Supabase 函式庫（目前可能處於離線狀態）。');
     }
-    var headers = {};
-    if (shareCode) {
-      headers['x-trip-code'] = shareCode;
+    var cacheKey = url + '::' + anonKey;
+    if (authClientCache.key === cacheKey && authClientCache.client) {
+      return authClientCache.client;
     }
-    return root.supabase.createClient(url, anonKey, {
+    var client = root.supabase.createClient(url, anonKey, {
       auth: {
-        persistSession: false,
-        autoRefreshToken: false
-      },
-      global: {
-        headers: headers
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce'
       }
+    });
+    authClientCache = { key: cacheKey, client: client };
+    return client;
+  }
+
+  function getCurrentSession(url, anonKey) {
+    if (!hasSdk() || !url || !anonKey) {
+      return Promise.resolve({ session: null, user: null });
+    }
+    var client = getAuthClient(url, anonKey);
+    return client.auth.getSession().then(function (res) {
+      if (res.error) return { session: null, user: null };
+      var session = res.data && res.data.session;
+      return {
+        session: session || null,
+        user: normalizeAuthUser(session && session.user)
+      };
     });
   }
 
-  function testConnection(url, anonKey) {
+  function requireSession(url, anonKey) {
+    return getCurrentSession(url, anonKey).then(function (info) {
+      if (!info.session || !info.user) {
+        throw new Error('請先使用 Google 帳號登入後再進行雲端同步。');
+      }
+      return info;
+    });
+  }
+
+  function getOAuthRedirectUrl() {
+    if (typeof window === 'undefined' || !window.location) return undefined;
+    if (window.location.protocol === 'file:') {
+      throw new Error('Google 登入需要透過 https:// 或 http://localhost 開啟網頁。');
+    }
+    // 保留乾淨的 origin + pathname（不帶殘留 query），避免與 OAuth callback code 衝突
+    return window.location.origin + window.location.pathname;
+  }
+
+  function signInWithGoogle(url, anonKey) {
     return Promise.resolve().then(function () {
-      var client = buildClient(url, anonKey, 'healthcheck-probe');
-      return client.from('trips').select('id').limit(1).then(function (res) {
-        if (res.error) {
-          throw new Error(res.error.message || '連線失敗，請檢查 URL、金鑰與 schema.sql 是否已執行。');
+      var client = getAuthClient(url, anonKey);
+      var redirectTo = getOAuthRedirectUrl();
+      return client.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectTo,
+          queryParams: {
+            prompt: 'select_account'
+          }
         }
-        return true;
+      }).then(function (res) {
+        if (res.error) throw new Error(res.error.message || 'Google 登入啟動失敗');
+        return res.data;
       });
     });
   }
 
+  function signOut(url, anonKey) {
+    if (!hasSdk() || !url || !anonKey) return Promise.resolve();
+    var client = getAuthClient(url, anonKey);
+    return client.auth.signOut().then(function (res) {
+      if (res.error) throw new Error(res.error.message);
+    });
+  }
+
+  function onAuthStateChange(url, anonKey, callback) {
+    if (!hasSdk() || !url || !anonKey) return null;
+    var client = getAuthClient(url, anonKey);
+    var res = client.auth.onAuthStateChange(function (event, session) {
+      if (typeof callback === 'function') {
+        callback(event, normalizeAuthUser(session && session.user), session || null);
+      }
+    });
+    return res && res.data && res.data.subscription ? res.data.subscription : null;
+  }
+
+  function testConnection(url, anonKey) {
+    return getCurrentSession(url, anonKey).then(function (info) {
+      // 只要 auth.getSession 正常回覆即代表專案與金鑰可通；若已登入順便測一張表
+      if (!info.user) return { ok: true, signedIn: false };
+      var client = getAuthClient(url, anonKey);
+      return client.from('trips').select('id').limit(1).then(function (res) {
+        if (res.error) throw new Error(res.error.message);
+        return { ok: true, signedIn: true, user: info.user };
+      });
+    });
+  }
+
+  // ---- 雲端旅程 CRUD（嚴格 Auth + RLS） ----
+
+  function loadTripById(url, anonKey, tripId) {
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('trips')
+        .select('*')
+        .eq('id', tripId)
+        .maybeSingle()
+        .then(function (tripRes) {
+          if (tripRes.error) throw new Error(tripRes.error.message);
+          if (!tripRes.data) {
+            throw new Error('找不到此旅程或你沒有存取權限。');
+          }
+          var tripRow = tripRes.data;
+          return Promise.all([
+            client.from('trip_members').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
+            client.from('payment_methods').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
+            client.from('expenses').select('*').eq('trip_id', tripId).order('date', { ascending: false }).order('created_at', { ascending: false }),
+            client.from('settled_transfers').select('*').eq('trip_id', tripId)
+          ]).then(function (results) {
+            for (var i = 0; i < results.length; i++) {
+              if (results[i].error) throw new Error(results[i].error.message);
+            }
+
+            var settledMap = {};
+            (results[3].data || []).forEach(function (r) {
+              if (r.is_settled) settledMap[r.transfer_key] = true;
+            });
+
+            return {
+              cloud: {
+                tripId: tripId,
+                shareCode: tripRow.share_code
+              },
+              trip: rowToTrip(tripRow),
+              members: (results[0].data || []).map(rowToMember),
+              paymentMethods: (results[1].data || []).map(rowToPaymentMethod),
+              expenses: (results[2].data || []).map(rowToExpense),
+              settledTransfers: settledMap
+            };
+          });
+        });
+    });
+  }
+
+  /**
+   * 透過邀請碼加入旅伴的雲端旅程（須先 Google 登入，由 SECURITY INVOKER RPC 驗證邀請碼後寫入 trip_users）
+   */
   function loadTripByShareCode(url, anonKey, shareCode) {
     var cleanCode = String(shareCode || '').trim();
     if (cleanCode.length < 8) {
       return Promise.reject(new Error('邀請碼格式不正確（至少需 8 碼）。'));
     }
 
-    var client = buildClient(url, anonKey, cleanCode);
-    return client
-      .from('trips')
-      .select('*')
-      .eq('share_code', cleanCode)
-      .maybeSingle()
-      .then(function (tripRes) {
-        if (tripRes.error) throw new Error(tripRes.error.message);
-        if (!tripRes.data) {
-          throw new Error('找不到此邀請碼對應的旅程，請確認邀請碼是否正確。');
-        }
-
-        var tripRow = tripRes.data;
-        var tripId = tripRow.id;
-
-        return Promise.all([
-          client.from('trip_members').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
-          client.from('payment_methods').select('*').eq('trip_id', tripId).order('sort_order', { ascending: true }),
-          client.from('expenses').select('*').eq('trip_id', tripId).order('date', { ascending: false }).order('created_at', { ascending: false }),
-          client.from('settled_transfers').select('*').eq('trip_id', tripId)
-        ]).then(function (results) {
-          for (var i = 0; i < results.length; i++) {
-            if (results[i].error) throw new Error(results[i].error.message);
+    return requireSession(url, anonKey).then(function (info) {
+      // 攜帶目前登入者的 JWT 與 x-trip-code 標頭呼叫 SECURITY INVOKER RPC 加入 trip_users
+      var joinClient = root.supabase.createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          headers: {
+            Authorization: 'Bearer ' + info.session.access_token,
+            'x-trip-code': cleanCode
           }
-
-          var settledMap = {};
-          (results[3].data || []).forEach(function (r) {
-            if (r.is_settled) settledMap[r.transfer_key] = true;
-          });
-
-          return {
-            cloud: {
-              tripId: tripId,
-              shareCode: tripRow.share_code
-            },
-            trip: rowToTrip(tripRow),
-            members: (results[0].data || []).map(rowToMember),
-            paymentMethods: (results[1].data || []).map(rowToPaymentMethod),
-            expenses: (results[2].data || []).map(rowToExpense),
-            settledTransfers: settledMap
-          };
-        });
+        }
       });
+
+      return joinClient.rpc('join_trip_by_code', { p_share_code: cleanCode }).then(function (rpcRes) {
+        if (rpcRes.error) {
+          var msg = rpcRes.error.message || '';
+          if (msg.indexOf('Trip not found') !== -1) {
+            throw new Error('找不到此邀請碼對應的旅程，請確認邀請碼是否正確。');
+          }
+          throw new Error(msg || '無法加入此旅程');
+        }
+        var tripId = rpcRes.data;
+        if (!tripId) {
+          throw new Error('找不到此邀請碼對應的旅程。');
+        }
+        return loadTripById(url, anonKey, tripId);
+      });
+    });
+  }
+
+  /**
+   * 列出目前登入 Google 帳號名下所有已建立與已加入的雲端旅程
+   */
+  function listMyCloudTrips(url, anonKey) {
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('trips')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+          var rows = res.data || [];
+          return Promise.all(
+            rows.map(function (r) {
+              return loadTripById(url, anonKey, r.id).catch(function () { return null; });
+            })
+          ).then(function (loaded) {
+            return loaded.filter(Boolean);
+          });
+        });
+    });
   }
 
   function createCloudTrip(url, anonKey, state) {
-    var shareCode = generateShareCode('tabi');
-    var client = buildClient(url, anonKey, shareCode);
+    return requireSession(url, anonKey).then(function (info) {
+      var userId = info.user.id;
+      var shareCode = generateShareCode('tabi');
+      var client = getAuthClient(url, anonKey);
 
-    // 確保上傳至雲端時各子表 ID 具備跨旅程唯一性，避免主鍵碰撞
-    var idPrefix = shareCode.replace(/[^a-z0-9]/g, '') + '_';
-    var memberIdMap = {};
-    var pmIdMap = {};
+      var idPrefix = shareCode.replace(/[^a-z0-9]/g, '') + '_';
+      var memberIdMap = {};
+      var pmIdMap = {};
 
-    var clonedMembers = (state.members || []).map(function (m) {
-      var newId = m.id.indexOf(idPrefix) === 0 ? m.id : idPrefix + m.id;
-      memberIdMap[m.id] = newId;
-      return Object.assign({}, m, { id: newId });
-    });
-
-    var clonedPMs = (state.paymentMethods || []).map(function (pm) {
-      var newId = pm.id.indexOf(idPrefix) === 0 ? pm.id : idPrefix + pm.id;
-      pmIdMap[pm.id] = newId;
-      var mappedOwner = pm.ownerId ? (memberIdMap[pm.ownerId] || pm.ownerId) : null;
-      return Object.assign({}, pm, { id: newId, ownerId: pm.type === 'card' ? mappedOwner : undefined });
-    });
-
-    var clonedExpenses = (state.expenses || []).map(function (exp) {
-      var newShares = {};
-      Object.keys(exp.shares || {}).forEach(function (k) {
-        newShares[memberIdMap[k] || k] = exp.shares[k];
+      var clonedMembers = (state.members || []).map(function (m) {
+        var newId = m.id.indexOf(idPrefix) === 0 ? m.id : idPrefix + m.id;
+        memberIdMap[m.id] = newId;
+        return Object.assign({}, m, { id: newId });
       });
-      return Object.assign({}, exp, {
-        id: exp.id.indexOf(idPrefix) === 0 ? exp.id : idPrefix + exp.id,
-        payerId: memberIdMap[exp.payerId] || exp.payerId,
-        paymentMethodId: pmIdMap[exp.paymentMethodId] || exp.paymentMethodId,
-        shares: newShares
-      });
-    });
 
-    var clonedSettled = {};
-    Object.keys(state.settledTransfers || {}).forEach(function (key) {
-      if (!state.settledTransfers[key]) return;
-      var parts = key.split('->');
-      if (parts.length === 2) {
-        var mappedKey = (memberIdMap[parts[0]] || parts[0]) + '->' + (memberIdMap[parts[1]] || parts[1]);
-        clonedSettled[mappedKey] = true;
-      }
-    });
-
-    return client
-      .from('trips')
-      .insert(tripToRow(state.trip, shareCode))
-      .select('*')
-      .single()
-      .then(function (tripRes) {
-        if (tripRes.error) throw new Error(tripRes.error.message);
-        var tripId = tripRes.data.id;
-
-        var tasks = [];
-        if (clonedMembers.length > 0) {
-          tasks.push(client.from('trip_members').insert(clonedMembers.map(function (m, i) { return memberToRow(m, tripId, i); })));
-        }
-        if (clonedPMs.length > 0) {
-          tasks.push(client.from('payment_methods').insert(clonedPMs.map(function (pm, i) { return paymentMethodToRow(pm, tripId, i); })));
-        }
-        if (clonedExpenses.length > 0) {
-          tasks.push(client.from('expenses').insert(clonedExpenses.map(function (e) { return expenseToRow(e, tripId); })));
-        }
-        var settledRows = Object.keys(clonedSettled).map(function (k) {
-          return { trip_id: tripId, transfer_key: k, is_settled: true };
-        });
-        if (settledRows.length > 0) {
-          tasks.push(client.from('settled_transfers').insert(settledRows));
-        }
-
-        return Promise.all(tasks).then(function (results) {
-          for (var i = 0; i < results.length; i++) {
-            if (results[i].error) throw new Error(results[i].error.message);
-          }
-          return {
-            cloud: { tripId: tripId, shareCode: shareCode },
-            trip: state.trip,
-            members: clonedMembers,
-            paymentMethods: clonedPMs,
-            expenses: clonedExpenses,
-            settledTransfers: clonedSettled
-          };
+      var clonedPMs = (state.paymentMethods || []).map(function (pm) {
+        var newId = pm.id.indexOf(idPrefix) === 0 ? pm.id : idPrefix + pm.id;
+        pmIdMap[pm.id] = newId;
+        var mappedOwner = pm.ownerId ? (memberIdMap[pm.ownerId] || pm.ownerId) : null;
+        return Object.assign({}, pm, {
+          id: newId,
+          ownerId: pm.type === 'card' ? mappedOwner : undefined,
+          ownerUserId: pm.type === 'card' ? userId : undefined
         });
       });
+
+      var clonedExpenses = (state.expenses || []).map(function (exp) {
+        var newShares = {};
+        Object.keys(exp.shares || {}).forEach(function (k) {
+          newShares[memberIdMap[k] || k] = exp.shares[k];
+        });
+        return Object.assign({}, exp, {
+          id: exp.id.indexOf(idPrefix) === 0 ? exp.id : idPrefix + exp.id,
+          payerId: memberIdMap[exp.payerId] || exp.payerId,
+          paymentMethodId: pmIdMap[exp.paymentMethodId] || exp.paymentMethodId,
+          shares: newShares
+        });
+      });
+
+      var clonedSettled = {};
+      Object.keys(state.settledTransfers || {}).forEach(function (key) {
+        if (!state.settledTransfers[key]) return;
+        var parts = key.split('->');
+        if (parts.length === 2) {
+          var mappedKey = (memberIdMap[parts[0]] || parts[0]) + '->' + (memberIdMap[parts[1]] || parts[1]);
+          clonedSettled[mappedKey] = true;
+        }
+      });
+
+      return client
+        .from('trips')
+        .insert(tripToRow(state.trip, shareCode, userId))
+        .select('*')
+        .single()
+        .then(function (tripRes) {
+          if (tripRes.error) throw new Error(tripRes.error.message);
+          var tripId = tripRes.data.id;
+
+          // 先將建立者寫入 trip_users，確保後續子表 RLS 驗證通過
+          return client
+            .from('trip_users')
+            .insert({ trip_id: tripId, user_id: userId, role: 'owner' })
+            .then(function (tuRes) {
+              if (tuRes.error) throw new Error(tuRes.error.message);
+
+              var tasks = [];
+              if (clonedMembers.length > 0) {
+                tasks.push(client.from('trip_members').insert(clonedMembers.map(function (m, i) { return memberToRow(m, tripId, i); })));
+              }
+              if (clonedPMs.length > 0) {
+                tasks.push(client.from('payment_methods').insert(clonedPMs.map(function (pm, i) { return paymentMethodToRow(pm, tripId, i, userId); })));
+              }
+              if (clonedExpenses.length > 0) {
+                tasks.push(client.from('expenses').insert(clonedExpenses.map(function (e) { return expenseToRow(e, tripId); })));
+              }
+              var settledRows = Object.keys(clonedSettled).map(function (k) {
+                return { trip_id: tripId, transfer_key: k, is_settled: true };
+              });
+              if (settledRows.length > 0) {
+                tasks.push(client.from('settled_transfers').insert(settledRows));
+              }
+
+              return Promise.all(tasks).then(function (results) {
+                for (var i = 0; i < results.length; i++) {
+                  if (results[i].error) throw new Error(results[i].error.message);
+                }
+                return {
+                  cloud: { tripId: tripId, shareCode: shareCode },
+                  trip: state.trip,
+                  members: clonedMembers,
+                  paymentMethods: clonedPMs,
+                  expenses: clonedExpenses,
+                  settledTransfers: clonedSettled
+                };
+              });
+            });
+        });
+    });
   }
 
   function updateTripMeta(url, anonKey, shareCode, tripId, trip) {
-    var client = buildClient(url, anonKey, shareCode);
-    return client
-      .from('trips')
-      .update({
-        name: trip.name,
-        mode: trip.mode === 'solo' ? 'solo' : 'group',
-        theme_color: trip.themeColor || 'matcha',
-        start_date: trip.startDate,
-        end_date: trip.endDate,
-        home_currency: trip.homeCurrency,
-        currencies: trip.currencies
-      })
-      .eq('id', tripId)
-      .then(function (res) {
-        if (res.error) throw new Error(res.error.message);
-      });
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('trips')
+        .update({
+          name: trip.name,
+          mode: trip.mode === 'solo' ? 'solo' : 'group',
+          theme_color: trip.themeColor || 'matcha',
+          start_date: trip.startDate,
+          end_date: trip.endDate,
+          home_currency: trip.homeCurrency,
+          currencies: trip.currencies
+        })
+        .eq('id', tripId)
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+        });
+    });
   }
 
   function syncMembers(url, anonKey, shareCode, tripId, members) {
-    var client = buildClient(url, anonKey, shareCode);
-    var rows = (members || []).map(function (m, i) { return memberToRow(m, tripId, i); });
-    return client
-      .from('trip_members')
-      .select('id')
-      .eq('trip_id', tripId)
-      .then(function (existingRes) {
-        if (existingRes.error) throw new Error(existingRes.error.message);
-        var keepIds = {};
-        rows.forEach(function (r) { keepIds[r.id] = true; });
-        var deleteIds = (existingRes.data || [])
-          .map(function (r) { return r.id; })
-          .filter(function (id) { return !keepIds[id]; });
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      var rows = (members || []).map(function (m, i) { return memberToRow(m, tripId, i); });
+      return client
+        .from('trip_members')
+        .select('id')
+        .eq('trip_id', tripId)
+        .then(function (existingRes) {
+          if (existingRes.error) throw new Error(existingRes.error.message);
+          var keepIds = {};
+          rows.forEach(function (r) { keepIds[r.id] = true; });
+          var deleteIds = (existingRes.data || [])
+            .map(function (r) { return r.id; })
+            .filter(function (id) { return !keepIds[id]; });
 
-        var ops = [];
-        if (rows.length > 0) {
-          ops.push(client.from('trip_members').upsert(rows, { onConflict: 'id' }));
-        }
-        if (deleteIds.length > 0) {
-          ops.push(client.from('trip_members').delete().in('id', deleteIds));
-        }
-        return Promise.all(ops).then(function (resArr) {
-          resArr.forEach(function (r) { if (r.error) throw new Error(r.error.message); });
+          var ops = [];
+          if (rows.length > 0) {
+            ops.push(client.from('trip_members').upsert(rows, { onConflict: 'id' }));
+          }
+          if (deleteIds.length > 0) {
+            ops.push(client.from('trip_members').delete().in('id', deleteIds));
+          }
+          return Promise.all(ops).then(function (resArr) {
+            resArr.forEach(function (r) { if (r.error) throw new Error(r.error.message); });
+          });
         });
-      });
+    });
   }
 
   function syncPaymentMethods(url, anonKey, shareCode, tripId, paymentMethods) {
-    var client = buildClient(url, anonKey, shareCode);
-    var rows = (paymentMethods || []).map(function (pm, i) { return paymentMethodToRow(pm, tripId, i); });
-    return client
-      .from('payment_methods')
-      .select('id')
-      .eq('trip_id', tripId)
-      .then(function (existingRes) {
-        if (existingRes.error) throw new Error(existingRes.error.message);
-        var keepIds = {};
-        rows.forEach(function (r) { keepIds[r.id] = true; });
-        var deleteIds = (existingRes.data || [])
-          .map(function (r) { return r.id; })
-          .filter(function (id) { return !keepIds[id]; });
-
-        var ops = [];
-        if (rows.length > 0) {
-          ops.push(client.from('payment_methods').upsert(rows, { onConflict: 'id' }));
-        }
-        if (deleteIds.length > 0) {
-          ops.push(client.from('payment_methods').delete().in('id', deleteIds));
-        }
-        return Promise.all(ops).then(function (resArr) {
-          resArr.forEach(function (r) { if (r.error) throw new Error(r.error.message); });
+    return requireSession(url, anonKey).then(function (info) {
+      var userId = info.user.id;
+      var client = getAuthClient(url, anonKey);
+      // 僅同步共用方式（現金／行動支付）以及屬於目前登入者自己的信用卡（資料庫 RLS 亦強制保護）
+      var rows = (paymentMethods || [])
+        .filter(function (pm) {
+          return pm.type !== 'card' || !pm.ownerUserId || pm.ownerUserId === userId;
+        })
+        .map(function (pm, i) {
+          return paymentMethodToRow(pm, tripId, i, userId);
         });
-      });
+
+      return client
+        .from('payment_methods')
+        .select('id')
+        .eq('trip_id', tripId)
+        .then(function (existingRes) {
+          if (existingRes.error) throw new Error(existingRes.error.message);
+          var keepIds = {};
+          rows.forEach(function (r) { keepIds[r.id] = true; });
+          var deleteIds = (existingRes.data || [])
+            .map(function (r) { return r.id; })
+            .filter(function (id) { return !keepIds[id]; });
+
+          var ops = [];
+          if (rows.length > 0) {
+            ops.push(client.from('payment_methods').upsert(rows, { onConflict: 'id' }));
+          }
+          if (deleteIds.length > 0) {
+            ops.push(client.from('payment_methods').delete().in('id', deleteIds));
+          }
+          return Promise.all(ops).then(function (resArr) {
+            resArr.forEach(function (r) { if (r.error) throw new Error(r.error.message); });
+          });
+        });
+    });
   }
 
   function upsertExpense(url, anonKey, shareCode, tripId, expense) {
-    var client = buildClient(url, anonKey, shareCode);
-    return client
-      .from('expenses')
-      .upsert(expenseToRow(expense, tripId), { onConflict: 'id' })
-      .then(function (res) {
-        if (res.error) throw new Error(res.error.message);
-      });
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('expenses')
+        .upsert(expenseToRow(expense, tripId), { onConflict: 'id' })
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+        });
+    });
   }
 
   function deleteExpense(url, anonKey, shareCode, expenseId) {
-    var client = buildClient(url, anonKey, shareCode);
-    return client
-      .from('expenses')
-      .delete()
-      .eq('id', expenseId)
-      .then(function (res) {
-        if (res.error) throw new Error(res.error.message);
-      });
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('expenses')
+        .delete()
+        .eq('id', expenseId)
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+        });
+    });
   }
 
   function setSettledTransfer(url, anonKey, shareCode, tripId, transferKey, isSettled) {
-    var client = buildClient(url, anonKey, shareCode);
-    return client
-      .from('settled_transfers')
-      .upsert(
-        { trip_id: tripId, transfer_key: transferKey, is_settled: Boolean(isSettled) },
-        { onConflict: 'trip_id,transfer_key' }
-      )
-      .then(function (res) {
-        if (res.error) throw new Error(res.error.message);
-      });
+    return requireSession(url, anonKey).then(function () {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('settled_transfers')
+        .upsert(
+          { trip_id: tripId, transfer_key: transferKey, is_settled: Boolean(isSettled) },
+          { onConflict: 'trip_id,transfer_key' }
+        )
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+        });
+    });
   }
 
-  var activeBroadcastChannels = {};
+  // ---- Realtime Broadcast 即時同步 ----
 
   function getOrCreateSyncChannel(url, anonKey, shareCode) {
     if (!hasSdk() || !shareCode) return null;
     var key = url + '::' + shareCode;
     if (activeBroadcastChannels[key]) return activeBroadcastChannels[key];
-    var client = buildClient(url, anonKey, shareCode);
+    var client = getAuthClient(url, anonKey);
     var channel = client.channel('tabinote-sync-' + shareCode, {
       config: { broadcast: { self: false } }
     });
@@ -475,9 +654,9 @@
   }
 
   function subscribeTripChanges(url, anonKey, shareCode, tripId, onChange) {
-    if (!hasSdk()) return null;
+    if (!hasSdk() || !shareCode) return null;
     var key = url + '::' + shareCode;
-    var client = buildClient(url, anonKey, shareCode);
+    var client = getAuthClient(url, anonKey);
     var channel = client.channel('tabinote-sync-' + shareCode, {
       config: { broadcast: { self: false } }
     });
@@ -520,8 +699,14 @@
     rowToPaymentMethod: rowToPaymentMethod,
     expenseToRow: expenseToRow,
     rowToExpense: rowToExpense,
+    getCurrentSession: getCurrentSession,
+    signInWithGoogle: signInWithGoogle,
+    signOut: signOut,
+    onAuthStateChange: onAuthStateChange,
     testConnection: testConnection,
+    loadTripById: loadTripById,
     loadTripByShareCode: loadTripByShareCode,
+    listMyCloudTrips: listMyCloudTrips,
     createCloudTrip: createCloudTrip,
     updateTripMeta: updateTripMeta,
     syncMembers: syncMembers,

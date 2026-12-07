@@ -326,70 +326,86 @@
     function renderCloudTab() {
       var cfg = TabiNote.config.getRuntimeSupabaseConfig();
       var geminiCfg = TabiNote.config.getRuntimeGeminiConfig();
+      var authUser = TabiNote.storage.getAuthUser();
       var isCloud = TabiNote.storage.isCloudActive(ctx.state);
       var shareCode = ctx.state.cloud && ctx.state.cloud.shareCode;
       var shareUrl = shareCode ? TabiNote.storage.buildShareUrl(shareCode) : '';
 
-      var statusBlock = isCloud
-        ? '<div class="share-box">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-              '<span style="display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--accent);"><span class="sync-dot online"></span> 雲端多人即時同步中</span>' +
-              '<button type="button" class="btn btn-danger-soft btn-sm" id="cloud-disconnect-btn">切換回本機模式</button>' +
-            '</div>' +
-            '<div>' +
-              '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">旅程邀請碼（旅伴輸入即可同步加入）</div>' +
-              '<div style="display:flex;gap:8px;align-items:center;">' +
-                '<div class="code-pill" style="flex:1;">' + esc(shareCode) + '</div>' +
-                '<button type="button" class="btn btn-secondary btn-sm" id="copy-share-code-btn">' + ui.icon('copy', 14) + ' 複製邀請碼</button>' +
+      var accountCardHtml = authUser
+        ? '<div class="sub-card">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                (authUser.avatarUrl
+                  ? '<img src="' + esc(authUser.avatarUrl) + '" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover;" />'
+                  : '<span class="avatar avatar-lg" style="background:var(--accent);">' + esc((authUser.name || 'G').slice(0, 1)) + '</span>') +
+                '<div>' +
+                  '<div style="font-weight:700;font-size:0.94rem;">' + esc(authUser.name) + ' <span class="badge badge-accent" style="margin-left:4px;">Google 已登入</span></div>' +
+                  '<div class="text-soft" style="font-size:0.78rem;">' + esc(authUser.email) + '</div>' +
+                '</div>' +
               '</div>' +
+              '<button type="button" class="btn btn-secondary btn-sm" id="google-logout-btn">登出帳號</button>' +
             '</div>' +
-            '<div>' +
-              '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">專屬分享連結（貼到 LINE 群組免註冊直接使用）</div>' +
-              '<div style="display:flex;gap:8px;align-items:center;">' +
-                '<div class="code-pill" style="flex:1;">' + esc(shareUrl) + '</div>' +
-                '<button type="button" class="btn btn-primary btn-sm" id="copy-share-url-btn">' + ui.icon('copy', 14) + ' 複製連結</button>' +
-              '</div>' +
-            '</div>' +
+            '<div class="text-muted" style="font-size:0.78rem;">已啟用最高安全等級（Auth + 資料庫 RLS 隔離）：只有你與受邀登入的旅伴能存取雲端旅程，你的信用卡回饋更受資料庫層保護，旅伴完全無法讀取。</div>' +
           '</div>'
-        : '<div class="sub-card">' +
+        : '<div class="share-box">' +
             '<div style="display:flex;align-items:center;gap:8px;font-weight:700;">' +
-              '<span class="sync-dot"></span> 目前為本機離線預覽模式' +
+              ui.icon('google', 18) + '<span>使用 Google 帳號登入以啟用雲端同步</span>' +
             '</div>' +
-            '<p class="text-muted" style="font-size:0.83rem;">所有記帳資料已自動儲存在此瀏覽器中。填入下方 Supabase 連線資訊後，即可一鍵將目前旅程上傳至雲端並與旅伴即時同步。</p>' +
-            (cfg.isConfigured
-              ? '<div><button type="button" class="btn btn-primary btn-sm" id="cloud-upload-btn">' + ui.icon('cloud', 15) + ' 將目前旅程上傳至雲端並產生邀請碼</button></div>'
-              : '') +
+            '<p class="text-muted" style="font-size:0.82rem;">登入後即可將旅程加密同步至雲端、跨手機自動載入你所有的旅程，並以資料庫層級隔離保護你的信用卡回饋不外流。未登入時仍可在本機離線模式試用。</p>' +
+            '<div>' +
+              '<button type="button" class="btn btn-google" id="google-login-btn">' + ui.icon('google', 17) + ' 使用 Google 帳號登入</button>' +
+            '</div>' +
           '</div>';
 
+      var statusBlock = '';
+      if (authUser) {
+        statusBlock = isCloud
+          ? '<div class="share-box">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                '<span style="display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--accent);"><span class="sync-dot online"></span> 雲端多人即時同步中</span>' +
+                '<button type="button" class="btn btn-danger-soft btn-sm" id="cloud-disconnect-btn">轉回本機副本</button>' +
+              '</div>' +
+              '<div>' +
+                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">旅程邀請碼（旅伴登入 Google 後輸入即可加入）</div>' +
+                '<div style="display:flex;gap:8px;align-items:center;">' +
+                  '<div class="code-pill" style="flex:1;">' + esc(shareCode) + '</div>' +
+                  '<button type="button" class="btn btn-secondary btn-sm" id="copy-share-code-btn">' + ui.icon('copy', 14) + ' 複製邀請碼</button>' +
+                '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">專屬分享連結（貼到私密 LINE 群組，旅伴點開登入 Google 即可共同記帳）</div>' +
+                '<div style="display:flex;gap:8px;align-items:center;">' +
+                  '<div class="code-pill" style="flex:1;">' + esc(shareUrl) + '</div>' +
+                  '<button type="button" class="btn btn-primary btn-sm" id="copy-share-url-btn">' + ui.icon('copy', 14) + ' 複製連結</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          : '<div class="sub-card">' +
+              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;">' +
+                '<span class="sync-dot"></span> 此旅程目前僅存在本機' +
+              '</div>' +
+              '<p class="text-muted" style="font-size:0.82rem;">按下方按鈕即可將目前這趟旅程同步上傳到你的雲端帳號，產生專屬邀請碼給旅伴加入。</p>' +
+              '<div><button type="button" class="btn btn-primary btn-sm" id="cloud-upload-btn">' + ui.icon('cloud', 15) + ' 將目前旅程上傳至雲端並產生邀請碼</button></div>' +
+            '</div>';
+      }
+
+      var joinBlock = authUser
+        ? '<div class="sub-card">' +
+            '<strong style="font-size:0.9rem;">加入旅伴的雲端旅程</strong>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<input type="text" class="input" id="join-trip-code" placeholder="輸入邀請碼（例如：tabi-7k4m9x2p8q）" />' +
+              '<button type="button" class="btn btn-secondary" id="join-trip-btn">加入旅程</button>' +
+            '</div>' +
+          '</div>'
+        : '';
+
       return (
+        accountCardHtml +
         statusBlock +
-        '<div class="sub-card">' +
-          '<strong style="font-size:0.9rem;">1. Supabase 連線設定</strong>' +
-          '<p class="text-muted" style="font-size:0.8rem;">請先於 Supabase SQL Editor 執行 <code>supabase/schema.sql</code>，再填入 Project URL 與公開的 Publishable / Anon Key（詳見 <code>supabase/SETUP.md</code>）。</p>' +
-          '<div class="form-group">' +
-            '<label class="form-label" for="sb-url">Project URL</label>' +
-            '<input type="url" class="input" id="sb-url" placeholder="https://xxxxxxxxxxxx.supabase.co" value="' + esc(cfg.url) + '" />' +
-          '</div>' +
-          '<div class="form-group">' +
-            '<label class="form-label" for="sb-key">Publishable Key / Anon Key（請勿填 service_role）</label>' +
-            '<input type="password" class="input" id="sb-key" placeholder="sb_publishable_... 或 eyJhbG..." value="' + esc(cfg.anonKey) + '" />' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-            '<button type="button" class="btn btn-primary btn-sm" id="sb-save-test-btn">儲存並測試連線</button>' +
-            (cfg.isConfigured ? '<button type="button" class="btn btn-ghost btn-sm" id="sb-clear-btn">清除金鑰</button>' : '') +
-            '<span id="sb-status-msg" class="text-muted" style="font-size:0.8rem;"></span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="sub-card">' +
-          '<strong style="font-size:0.9rem;">2. 輸入邀請碼加入旅伴的雲端旅程</strong>' +
-          '<div style="display:flex;gap:8px;">' +
-            '<input type="text" class="input" id="join-trip-code" placeholder="例如：tabi-7k4m9x2p8q" />' +
-            '<button type="button" class="btn btn-secondary" id="join-trip-btn">加入旅程</button>' +
-          '</div>' +
-        '</div>' +
+        joinBlock +
         '<div class="sub-card">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-            '<strong style="font-size:0.9rem;">3. AI 收據明細照片自動翻譯（Google Gemini）</strong>' +
+            '<strong style="font-size:0.9rem;">AI 收據明細照片自動翻譯（Google Gemini）</strong>' +
             '<span class="badge ' + (geminiCfg.isConfigured ? 'badge-accent' : 'badge-neutral') + '">' +
               (geminiCfg.isConfigured ? '已啟用自動翻中文' : '尚未設定') +
             '</span>' +
@@ -404,7 +420,25 @@
             (geminiCfg.isConfigured ? '<button type="button" class="btn btn-ghost btn-sm" id="gemini-clear-btn">清除金鑰</button>' : '') +
             '<span id="gemini-status-msg" class="text-muted" style="font-size:0.8rem;"></span>' +
           '</div>' +
-        '</div>'
+        '</div>' +
+        '<details class="advanced-details">' +
+          '<summary>進階：Supabase 連線設定（' + (cfg.isConfigured ? '已連線專案' : '尚未設定') + '）</summary>' +
+          '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px;">' +
+            '<div class="form-group">' +
+              '<label class="form-label" for="sb-url">Project URL</label>' +
+              '<input type="url" class="input" id="sb-url" placeholder="https://xxxxxxxxxxxx.supabase.co" value="' + esc(cfg.url) + '" />' +
+            '</div>' +
+            '<div class="form-group">' +
+              '<label class="form-label" for="sb-key">Publishable Key / Anon Key（請勿填 service_role）</label>' +
+              '<input type="password" class="input" id="sb-key" placeholder="sb_publishable_..." value="' + esc(cfg.anonKey) + '" />' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" id="sb-save-test-btn">儲存並測試連線</button>' +
+              (cfg.source === 'browser' ? '<button type="button" class="btn btn-ghost btn-sm" id="sb-clear-btn">還原預設專案</button>' : '') +
+              '<span id="sb-status-msg" class="text-muted" style="font-size:0.8rem;"></span>' +
+            '</div>' +
+          '</div>' +
+        '</details>'
       );
     }
 
@@ -687,6 +721,20 @@
       });
 
       // Cloud Tab bindings
+      var googleLoginBtn = panel.querySelector('#google-login-btn');
+      if (googleLoginBtn && typeof ctx.onGoogleSignIn === 'function') {
+        googleLoginBtn.addEventListener('click', ctx.onGoogleSignIn);
+      }
+
+      var googleLogoutBtn = panel.querySelector('#google-logout-btn');
+      if (googleLogoutBtn && typeof ctx.onGoogleSignOut === 'function') {
+        googleLogoutBtn.addEventListener('click', function () {
+          ctx.onGoogleSignOut().then(function () {
+            render();
+          });
+        });
+      }
+
       var saveTestBtn = panel.querySelector('#sb-save-test-btn');
       if (saveTestBtn) {
         saveTestBtn.addEventListener('click', function () {
