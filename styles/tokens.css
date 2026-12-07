@@ -1,0 +1,55 @@
+:root {
+  /* 日系和紙暖白與莫蘭迪中性色 */
+  --bg-page: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F0ECE4;
+  --bg-hover: #F5F2EB;
+  --border-light: #E8E2D9;
+  --border-strong: #D8D0C4;
+
+  /* 文字色階 */
+  --text-primary: #2D312E;
+  --text-secondary: #6A6F68;
+  --text-muted: #939890;
+  --text-inverse: #FFFFFF;
+
+  /* 品牌強調色：預設抹茶鼠尾草綠（可依旅程主題動態切換） */
+  --accent: #5C7C6B;
+  --accent-hover: #4B6858;
+  --accent-soft: #E9F0EC;
+  --accent-border: #C8D9CF;
+  --accent-shadow: rgba(92, 124, 107, 0.28);
+
+  /* 狀態語意色（柔和低飽和） */
+  --positive: #4E7A63;
+  --positive-soft: #E8F2EC;
+  --warning: #C28336;
+  --warning-soft: #FBF1E3;
+  --danger: #C26158;
+  --danger-soft: #FAEBE9;
+  --info: #5E7D9A;
+  --info-soft: #E9F0F6;
+
+  /* 圓角、陰影與間距 */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  --shadow-xs: 0 1px 2px rgba(45, 49, 46, 0.04);
+  --shadow-sm: 0 4px 14px rgba(45, 49, 46, 0.05);
+  --shadow-md: 0 10px 30px rgba(45, 49, 46, 0.09);
+  --shadow-lg: 0 18px 48px rgba(45, 49, 46, 0.16);
+
+  /* 字體 */
+  --font-sans: "PingFang TC", "Hiragino Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* 佈局尺寸 */
+  --sidebar-width: 256px;
+  --bottom-nav-height: 68px;
+  --max-content-width: 940px;
+
+  /* 動效 */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

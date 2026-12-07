@@ -1,0 +1,519 @@
+// 自動化單元測試（以 macOS 內建 JavaScriptCore `jsc` 執行）
+// 執行方式：/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc tests/run_tests.js
+
+load('js/config.js');
+load('js/constants.js');
+load('js/currency.js');
+load('js/categorizer.js');
+load('js/rewards.js');
+load('js/settlement.js');
+load('js/sampleData.js');
+load('js/receiptAi.js');
+load('js/supabaseClient.js');
+load('js/storage.js');
+load('js/views/analyticsView.js');
+
+var passed = 0;
+var failed = 0;
+
+function assert(cond, msg) {
+  if (!cond) {
+    failed++;
+    print('FAIL: ' + msg);
+  } else {
+    passed++;
+  }
+}
+
+function assertEq(actual, expected, msg) {
+  if (actual !== expected) {
+    failed++;
+    print('FAIL: ' + msg + ' | expected=' + JSON.stringify(expected) + ' actual=' + JSON.stringify(actual));
+  } else {
+    passed++;
+  }
+}
+
+function assertApprox(actual, expected, eps, msg) {
+  if (Math.abs(actual - expected) > eps) {
+    failed++;
+    print('FAIL: ' + msg + ' | expected≈' + expected + ' actual=' + actual);
+  } else {
+    passed++;
+  }
+}
+
+// 1. 多幣別與雙軌匯率測試
+(function testCurrency() {
+  var cur = TabiNote.currency;
+  var defs = TabiNote.constants.DEFAULT_CURRENCIES;
+
+  assertEq(cur.getDefaultRate(defs, 'JPY', 'cash', 'TWD'), 0.212, 'JPY 現金匯率應取 cashRate');
+  assertEq(cur.getDefaultRate(defs, 'JPY', 'card', 'TWD'), 0.215, 'JPY 刷卡匯率應取 cardRate');
+  assertEq(cur.getDefaultRate(defs, 'TWD', 'cash', 'TWD'), 1, '本幣匯率永遠為 1');
+  assertEq(cur.convertToHome(10000, 0.215, 'TWD', defs), 2150, '10000 JPY * 0.215 應換算為 2150 TWD');
+  assertEq(cur.convertToHome(4800, 0.212, 'TWD', defs), 1018, '4800 JPY * 0.212 應四捨五入為 1018 TWD');
+})();
+
+// 2. 關鍵字自動分類測試
+(function testCategorizer() {
+  var cat = TabiNote.categorizer;
+  assertEq(cat.autoCategorize('一蘭拉麵 新宿店').category, 'food', '拉麵應分類為 food');
+  assertEq(cat.autoCategorize('成田特快 N\'EX').category, 'transport', 'N\'EX 應分類為 transport');
+  assertEq(cat.autoCategorize('APA Hotel Shinjuku').category, 'lodging', 'Hotel 應分類為 lodging');
+  assertEq(cat.autoCategorize('澀谷松本清藥妝').category, 'shopping', '藥妝應分類為 shopping');
+  assertEq(cat.autoCategorize('SHIBUYA SKY 展望台門票').category, 'entertainment', '門票應分類為 entertainment');
+  assertEq(cat.autoCategorize('日本 eSIM 5日網卡').category, 'other', '網卡應分類為 other');
+  var fallback = cat.autoCategorize('神祕未知項目');
+  assertEq(fallback.category, 'other', '無匹配關鍵字應 fallback 為 other');
+  assertEq(fallback.matched, false, '無匹配時 matched 應為 false');
+})();
+
+// 3. 信用卡回饋、海外手續費、加碼規則與上限封頂測試
+(function testRewards() {
+  var rw = TabiNote.rewards;
+  var defs = TabiNote.constants.DEFAULT_CURRENCIES;
+
+  var card = {
+    id: 'c1',
+    type: 'card',
+    name: '測試旅日卡',
+    domesticRate: 1.0,
+    overseasRate: 3.0,
+    fxFeeRate: 1.5,
+    rewardCap: 300,
+    bonusRules: [
+      { id: 'r1', label: '日圓加碼', category: 'all', currency: 'JPY', extraRate: 2.0 },
+      { id: 'r2', label: '餐飲加碼', category: 'food', currency: 'all', extraRate: 1.5 }
+    ]
+  };
+
+  // 國內一般消費：1% 回饋，0% 手續費
+  var dom = rw.calculateExpenseReward(
+    { amount: 2000, currency: 'TWD', exchangeRate: 1, category: 'transport' },
+    card, 'TWD', defs, 0
+  );
+  assertEq(dom.totalRate, 1, '國內非餐飲應為 1%');
+  assertEq(dom.actualReward, 20, '2000 TWD * 1% = 20');
+  assertEq(dom.fxFee, 0, '國內交易免海外手續費');
+  assertEq(dom.netReward, 20, '國內淨回饋應為 20');
+
+  // 海外日圓餐飲消費：3% + 2% (JPY) + 1.5% (food) = 6.5%，手續費 1.5%，淨 5%
+  var ovFood = rw.calculateExpenseReward(
+    { amount: 20000, currency: 'JPY', exchangeRate: 0.2, category: 'food' },
+    card, 'TWD', defs, 0
+  );
+  assertEq(ovFood.homeAmount, 4000, '20000 JPY * 0.2 = 4000 TWD');
+  assertEq(ovFood.totalRate, 6.5, '日圓餐飲總回饋率應為 6.5%');
+  assertEq(ovFood.actualReward, 260, '4000 * 6.5% = 260');
+  assertEq(ovFood.fxFee, 60, '4000 * 1.5% = 60');
+  assertEq(ovFood.netReward, 200, '淨回饋 260 - 60 = 200');
+
+  // 跨多筆累計回饋上限封頂測試（上限 300：第 1 筆 260、第 2 筆原本 100 應封頂為 40、第 3 筆 0）
+  var summary = rw.calculateCardSummaries(
+    [
+      { id: 'e1', date: '2026-12-01', amount: 20000, currency: 'JPY', exchangeRate: 0.2, category: 'food', paymentMethodId: 'c1' },
+      { id: 'e2', date: '2026-12-02', amount: 10000, currency: 'JPY', exchangeRate: 0.2, category: 'shopping', paymentMethodId: 'c1' },
+      { id: 'e3', date: '2026-12-03', amount: 10000, currency: 'JPY', exchangeRate: 0.2, category: 'shopping', paymentMethodId: 'c1' }
+    ],
+    [card],
+    'TWD',
+    defs
+  );
+
+  var cSum = summary.cards[0];
+  assertEq(cSum.actualReward, 300, '跨筆總實際回饋應精準封頂於 300');
+  assertEq(cSum.remainingCap, 0, '刷滿後剩餘上限應為 0');
+  assertEq(cSum.capStatus, 'reached', '刷滿後狀態應為 reached');
+  assertEq(summary.expenseRewardById.e2.actualReward, 40, '第 2 筆應僅獲得剩餘 40 回饋');
+  assertEq(summary.expenseRewardById.e2.cappedOutAmount, 60, '第 2 筆超額 60 應正確記錄');
+  assertEq(summary.expenseRewardById.e3.actualReward, 0, '第 3 筆應獲得 0 回饋');
+})();
+
+// 4. 分帳模式與尾差處理測試
+(function testSplits() {
+  var st = TabiNote.settlement;
+  var members = ['m1', 'm2', 'm3'];
+
+  // 100 元 3 人平分（整數精度）-> 總和必等於 100
+  var eqShares = st.buildShares({ splitType: 'equal_all', totalAmount: 100, allMemberIds: members, decimals: 0 });
+  var eqSum = eqShares.m1 + eqShares.m2 + eqShares.m3;
+  assertEq(eqSum, 100, '100 元 3 人整數平分總和必須嚴格等於 100');
+
+  // 指定 2 人平分
+  var selShares = st.buildShares({ splitType: 'equal_selected', totalAmount: 500, allMemberIds: members, selectedIds: ['m1', 'm3'], decimals: 0 });
+  assertEq(selShares.m1, 250, '指定平分 m1=250');
+  assertEq(selShares.m3, 250, '指定平分 m3=250');
+  assertEq(selShares.m2, undefined, '未選中的 m2 不應分攤');
+
+  // 單人全額代墊
+  var behalf = st.buildShares({ splitType: 'full_behalf', totalAmount: 15800, allMemberIds: members, behalfMemberId: 'm2', decimals: 0 });
+  assertEq(behalf.m2, 15800, '單人代墊目標旅伴應負擔全額');
+
+  // 自訂金額驗證
+  var validCustom = st.validateCustomShares(1000, { m1: 350, m2: 650 }, 0);
+  assertEq(validCustom.isValid, true, '350 + 650 = 1000 應驗證通過');
+  var invalidCustom = st.validateCustomShares(1000, { m1: 350, m2: 600 }, 0);
+  assertEq(invalidCustom.isValid, false, '350 + 600 != 1000 應驗證失敗');
+  assertEq(invalidCustom.remaining, 50, '未分配餘額應為 50');
+})();
+
+// 5. 結算演算法與範例旅程零和不變量驗證
+(function testSettlement() {
+  var st = TabiNote.settlement;
+  var sample = TabiNote.sampleData.createSampleState();
+  var balances = st.calculateBalances(sample.expenses, sample.members, sample.trip.homeCurrency, sample.trip.currencies);
+
+  var sumPaid = balances.reduce(function (a, b) { return a + b.paidHome; }, 0);
+  var sumOwed = balances.reduce(function (a, b) { return a + b.owedHome; }, 0);
+  var sumNet = balances.reduce(function (a, b) { return a + b.netHome; }, 0);
+
+  assertEq(sumPaid, sumOwed, '全體已墊付總額必須嚴格等於全體應負擔總額');
+  assertEq(sumNet, 0, '全體淨收支總和必須為 0');
+
+  var transfers = st.simplifyDebts(balances, 0);
+  assert(transfers.length <= sample.members.length - 1, '最簡轉帳筆數不得超過 (人數 - 1)');
+
+  // 模擬執行所有轉帳後，每人淨餘額必須全部歸零
+  var sim = {};
+  balances.forEach(function (b) { sim[b.memberId] = b.netHome; });
+  transfers.forEach(function (t) {
+    sim[t.fromId] += t.amount;
+    sim[t.toId] -= t.amount;
+  });
+  Object.keys(sim).forEach(function (mid) {
+    assertEq(sim[mid], 0, '執行結算轉帳後 ' + mid + ' 餘額必須精準歸零');
+  });
+
+  // 鏈式債務化簡測試：A 欠 B 500、B 欠 C 500 -> 應化簡為 1 筆 A -> C 500
+  var chainTransfers = st.simplifyDebts([
+    { memberId: 'A', netHome: -500 },
+    { memberId: 'B', netHome: 0 },
+    { memberId: 'C', netHome: 500 }
+  ], 0);
+  assertEq(chainTransfers.length, 1, '鏈式債務應化簡為 1 筆轉帳');
+  assertEq(chainTransfers[0].fromId, 'A', '轉出人應為 A');
+  assertEq(chainTransfers[0].toId, 'C', '收款人應為 C');
+  assertEq(chainTransfers[0].amount, 500, '金額應為 500');
+})();
+
+// 6. Supabase 邀請碼與欄位映射測試
+(function testSupabaseMappers() {
+  var sb = TabiNote.supabaseClient;
+  var code = sb.generateShareCode('tokyo');
+  assert(code.length >= 10, '邀請碼長度應 >= 10，符合 RLS char_length >= 8');
+  assert(/^tokyo-[a-z2-9]{10}$/.test(code), '邀請碼格式應符合規範：' + code);
+
+  var sample = TabiNote.sampleData.createSampleState();
+  var tripRow = sb.tripToRow(sample.trip, code);
+  var tripBack = sb.rowToTrip(tripRow);
+  assertEq(tripBack.name, sample.trip.name, 'trip 往返映射名稱一致');
+  assertEq(tripBack.homeCurrency, sample.trip.homeCurrency, 'trip 往返映射本幣一致');
+
+  var cardOrig = sample.paymentMethods[2];
+  var cardBack = sb.rowToPaymentMethod(sb.paymentMethodToRow(cardOrig, 'uuid-1', 2));
+  assertEq(cardBack.overseasRate, cardOrig.overseasRate, 'card 海外回饋率往返映射一致');
+  assertEq(cardBack.ownerId, cardOrig.ownerId, 'card 持卡人 ownerId 往返映射一致');
+  assertEq(cardBack.rewardCap, cardOrig.rewardCap, 'card 回饋上限往返映射一致');
+  assertEq(cardBack.bonusRules.length, cardOrig.bonusRules.length, 'card 加碼規則往返映射一致');
+
+  var expOrig = sample.expenses[7]; // 自訂拆帳消費
+  var expBack = sb.rowToExpense(sb.expenseToRow(expOrig, 'uuid-1'));
+  assertEq(expBack.splitType, 'custom', 'expense splitType 往返映射一致');
+  assertEq(expBack.shares.m3, 9500, 'expense shares jsonb 往返映射一致');
+})();
+
+// 7. 刷卡人回饋隱私隔離與獨旅模式測試
+(function testPrivacyAndSoloMode() {
+  var rw = TabiNote.rewards;
+  var st = TabiNote.settlement;
+  var sb = TabiNote.supabaseClient;
+  var groupSample = TabiNote.sampleData.createSampleState();
+
+  // 小琪 (m1) 視角：只看得到旅日極享卡與自己刷的交易回饋
+  var m1Sum = rw.calculateCardSummaries(
+    groupSample.expenses, groupSample.paymentMethods, groupSample.trip.homeCurrency, groupSample.trip.currencies,
+    { viewerMemberId: 'm1' }
+  );
+  assertEq(m1Sum.cards.length, 1, 'm1 視角應只顯示 1 張屬於自己的信用卡');
+  assertEq(m1Sum.cards[0].card.id, 'pm_card_j', 'm1 應看到旅日極享卡');
+  assert(Boolean(m1Sum.expenseRewardById.exp_03), 'm1 應看到自己刷的飯店回饋');
+  assertEq(m1Sum.expenseRewardById.exp_08, undefined, 'm1 不應看到 m2 刷的藥妝回饋');
+
+  // 阿傑 (m2) 視角：只看得到免手續費熊本卡與自己刷的交易回饋
+  var m2Sum = rw.calculateCardSummaries(
+    groupSample.expenses, groupSample.paymentMethods, groupSample.trip.homeCurrency, groupSample.trip.currencies,
+    { viewerMemberId: 'm2' }
+  );
+  assertEq(m2Sum.cards.length, 1, 'm2 視角應只顯示 1 張屬於自己的信用卡');
+  assertEq(m2Sum.cards[0].card.id, 'pm_card_kuma', 'm2 應看到免手續費熊本卡');
+  assert(Boolean(m2Sum.expenseRewardById.exp_08), 'm2 應看到自己刷的藥妝回饋');
+  assertEq(m2Sum.expenseRewardById.exp_03, undefined, 'm2 不應看到 m1 刷的飯店回饋');
+
+  // 昀昀 (m3) 視角：沒有設定自己的卡，不應看到任何人回饋
+  var m3Sum = rw.calculateCardSummaries(
+    groupSample.expenses, groupSample.paymentMethods, groupSample.trip.homeCurrency, groupSample.trip.currencies,
+    { viewerMemberId: 'm3' }
+  );
+  assertEq(m3Sum.cards.length, 0, 'm3 視角不應看到他人信用卡');
+  assertEq(m3Sum.totals.totalActualReward, 0, 'm3 回饋合計應為 0');
+  assertEq(Object.keys(m3Sum.expenseRewardById).length, 0, 'm3 不應看到任何刷卡回饋徽章');
+
+  // 獨旅模式驗證
+  var solo = TabiNote.sampleData.createSoloSampleState();
+  assertEq(solo.trip.mode, 'solo', '獨旅範例 mode 應為 solo');
+  assertEq(solo.members.length, 1, '獨旅範例成員數應為 1');
+  var soloBalances = st.calculateBalances(solo.expenses, solo.members, solo.trip.homeCurrency, solo.trip.currencies);
+  assertEq(soloBalances[0].netHome, 0, '獨旅淨餘額應為 0');
+  assertEq(st.simplifyDebts(soloBalances, 0).length, 0, '獨旅不應產生轉帳建議');
+  var soloTripBack = sb.rowToTrip(sb.tripToRow(solo.trip, 'tabi-solotest12'));
+  assertEq(soloTripBack.mode, 'solo', 'Supabase trip mode=solo 往返映射應一致');
+  assertEq(soloTripBack.themeColor, 'indigo', 'Supabase trip themeColor 往返映射應一致');
+  assertEq(TabiNote.constants.TRIP_THEMES.length, 7, '應提供 7 款日系灰調主題色');
+  assertEq(TabiNote.constants.getTheme('sakura').accent, '#A3747F', '櫻吹雪灰粉色碼正確');
+  assertEq(TabiNote.constants.getTheme('unknown').id, 'matcha', '無效主題色應 fallback 為抹茶灰綠');
+})();
+
+// 8. 即時匯率反轉與套用（保留鎖定現金匯率 vs 同步更新）測試
+(function testLiveRateConversion() {
+  var cur = TabiNote.currency;
+  var defs = TabiNote.constants.DEFAULT_CURRENCIES;
+
+  // 模擬 API 回傳：1 TWD = 4.8 JPY, 43.5 KRW, 0.031 USD, 780 VND
+  var inverted = cur.invertRatesToHome(
+    { TWD: 1, JPY: 4.8, KRW: 43.5, USD: 0.031, VND: 780 },
+    'TWD',
+    ['TWD', 'JPY', 'KRW', 'USD', 'VND']
+  );
+  assertEq(inverted.TWD, 1, '本幣反轉後必為 1');
+  assertApprox(inverted.JPY, 0.2083, 0.0001, '1/4.8 應換算約 0.2083 TWD/JPY');
+  assertApprox(inverted.KRW, 0.02299, 0.0001, '1/43.5 應換算約 0.02299 TWD/KRW');
+  assertApprox(inverted.USD, 32.258, 0.01, '1/0.031 應換算約 32.258 TWD/USD');
+  assertApprox(inverted.VND, 0.001282, 0.00001, '1/780 應換算約 0.001282 TWD/VND');
+
+  // 測試保留鎖定現金匯率
+  var keepRes = cur.applyLiveRates(defs, inverted, 'TWD', { keepLockedCashRate: true });
+  assertEq(keepRes.currencies.JPY.cardRate, inverted.JPY, '刷卡匯率應更新為即時匯率');
+  assertEq(keepRes.currencies.JPY.cashRate, defs.JPY.cashRate, '勾選保留時現金匯率應維持鎖定值');
+
+  // 測試同時更新現金與刷卡匯率
+  var allRes = cur.applyLiveRates(defs, inverted, 'TWD', { keepLockedCashRate: false });
+  assertEq(allRes.currencies.JPY.cashRate, inverted.JPY, '未勾選保留時現金匯率應同步更新');
+  assertEq(allRes.currencies.JPY.cardRate, inverted.JPY, '刷卡匯率應同步更新');
+})();
+
+// 9. 收據圖片 DataURL 解析、AI 翻譯 JSON 解析與 Supabase 欄位映射測試
+(function testReceiptAiAndMapping() {
+  var ai = TabiNote.receiptAi;
+  var sb = TabiNote.supabaseClient;
+
+  var parsedUrl = ai.parseDataUrl('data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+  assert(Boolean(parsedUrl), '應正確解析 JPEG Data URL');
+  assertEq(parsedUrl.mimeType, 'image/jpeg', 'mimeType 應為 image/jpeg');
+  assertEq(parsedUrl.base64, '/9j/4AAQSkZJRg==', 'base64 內容應一致');
+  assertEq(ai.parseDataUrl('invalid-url'), null, '無效 Data URL 應回傳 null');
+
+  var fencedJson = '```json\n' + JSON.stringify({
+    storeName: '松本清 澀谷店',
+    originalStoreName: 'マツモトキヨシ 渋谷店',
+    detectedLanguage: '日文',
+    currency: 'jpy',
+    totalAmount: 6360,
+    suggestedCategory: 'shopping',
+    items: [
+      { original: 'アリナミンEXプラス', translated: '合利他命 EX PLUS', qty: 1, price: 5480 },
+      { original: 'ビオレUV', translated: '碧柔防曬凝露', qty: 1, price: 880 }
+    ],
+    summaryZh: '共 2 項藥妝商品，免稅合計 ¥6,360'
+  }) + '\n```';
+
+  var tr = ai.parseReceiptResponse(fencedJson);
+  assertEq(tr.storeName, '松本清 澀谷店', '店名應正確解析');
+  assertEq(tr.currency, 'JPY', '幣別應標準化為大寫 JPY');
+  assertEq(tr.totalAmount, 6360, '總金額應為 6360');
+  assertEq(tr.suggestedCategory, 'shopping', '建議類別應為 shopping');
+  assertEq(tr.items.length, 2, '應解析出 2 筆商品明細');
+  assertEq(tr.items[0].translated, '合利他命 EX PLUS', '中文翻譯品項正確');
+
+  var txt = ai.formatTranslationAsText(tr);
+  assert(txt.indexOf('合利他命 EX PLUS') !== -1, '純文字明細應包含翻譯品項');
+
+  // 驗證 Supabase 映射保留 receiptPhoto 與 receiptTranslation
+  var expWithReceipt = {
+    id: 'exp_r1',
+    date: '2026-12-06',
+    title: '松本清',
+    category: 'shopping',
+    amount: 6360,
+    currency: 'JPY',
+    exchangeRate: 0.21,
+    payerId: 'm1',
+    paymentMethodId: 'pm_cash',
+    splitType: 'equal_all',
+    shares: { m1: 6360 },
+    note: '',
+    receiptPhoto: 'data:image/jpeg;base64,/9j/4AAQ==',
+    receiptTranslation: tr
+  };
+  var back = sb.rowToExpense(sb.expenseToRow(expWithReceipt, 'trip-uuid'));
+  assertEq(back.receiptPhoto, expWithReceipt.receiptPhoto, 'receiptPhoto 往返映射一致');
+  assertEq(back.receiptTranslation.storeName, '松本清 澀谷店', 'receiptTranslation 往返映射一致');
+
+  // 測試動態模型排序與思考段落過濾
+  var ranked = ai.rankGeminiModels([
+    { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+    { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-2.5-flash-tts', supportedGenerationMethods: ['generateContent'] }
+  ]);
+  assertEq(ranked[0], 'gemini-3.8-flash', '應優先選出最新版本的 Flash 多模態模型');
+  assertEq(ranked[1], 'gemini-2.5-flash-lite', '第 2 順位應交錯排入高吞吐 Flash-Lite 以避開尖峰 503');
+  assertEq(ranked.indexOf('gemini-2.5-flash-tts'), -1, '應排除純 TTS 模型');
+
+  var extracted = ai.extractCandidateText({
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: '內部思考過程...' },
+          { text: '{"storeName":"一蘭拉麵","items":[]}' }
+        ]
+      }
+    }]
+  });
+  assertEq(extracted, '{"storeName":"一蘭拉麵","items":[]}', '應過濾 thought 思考段落並擷取最終 JSON');
+})();
+
+// 10. 圖表匯總自選日期篩選測試
+(function testAnalyticsDateFilter() {
+  var filterFn = TabiNote.views.filterExpensesByDate;
+  var sample = TabiNote.sampleData.createSampleState();
+
+  assertEq(filterFn(sample.expenses, { mode: 'all' }).length, 12, '全部日期應包含全部 12 筆消費');
+  assertEq(filterFn(sample.expenses, { mode: 'single', singleDate: '2026-12-02' }).length, 4, '單日 12/02 應有 4 筆消費');
+  assertEq(filterFn(sample.expenses, { mode: 'single', singleDate: '2026-12-06' }).length, 1, '單日 12/06 應有 1 筆消費');
+  assertEq(filterFn(sample.expenses, { mode: 'range', startDate: '2026-12-03', endDate: '2026-12-04' }).length, 5, '區間 12/03~12/04 應有 5 筆消費');
+  assertEq(filterFn(sample.expenses, { mode: 'range', startDate: '2026-12-10', endDate: '2026-12-12' }).length, 0, '超出旅程區間應為 0 筆');
+})();
+
+// 11. 收據逐項分帳（單選、複選、未指派規則、稅金比例攤提與均分差額）測試
+(function testReceiptItemSplit() {
+  var calcFn = TabiNote.settlement.calculateReceiptItemShares;
+  var members = ['m1', 'm2', 'm3'];
+
+  // 情境 A：10% 消費稅按比例攤提（m1 獨買 8000、m2 獨買 2000，含稅實付 11000）
+  var resTax = calcFn({
+    items: [
+      { price: 8000, assignees: ['m1'] },
+      { price: 2000, assignees: ['m2'] }
+    ],
+    totalAmount: 11000,
+    allMemberIds: members,
+    unassignedRule: 'ignore',
+    diffMode: 'proportional',
+    decimals: 0
+  });
+  assertEq(resTax.isReady, true, '已指派品項應可計算');
+  assertEq(resTax.diff, 1000, '稅金差額應為 1000');
+  assertEq(resTax.shares.m1, 8800, 'm1 應依 8:2 比例攤提稅金後為 8800');
+  assertEq(resTax.shares.m2, 2200, 'm2 應依 8:2 比例攤提稅金後為 2200');
+  assertEq(resTax.shares.m3, undefined, '未買東西的 m3 不應分攤');
+
+  // 情境 B：多選合分 + 未勾選品項全員平分（m1/m2 合吃 1000，未勾選 3000 全員平分 -> m1 1500, m2 1500, m3 1000）
+  var resShared = calcFn({
+    items: [
+      { price: 1000, assignees: ['m1', 'm2'] },
+      { price: 3000, assignees: [] }
+    ],
+    totalAmount: 4000,
+    allMemberIds: members,
+    unassignedRule: 'equal_all',
+    diffMode: 'proportional',
+    decimals: 0
+  });
+  assertEq(resShared.shares.m1, 1500, 'm1 應為 500 + 1000 = 1500');
+  assertEq(resShared.shares.m2, 1500, 'm2 應為 500 + 1000 = 1500');
+  assertEq(resShared.shares.m3, 1000, 'm3 應為 1000');
+
+  // 情境 C：折價券折扣（明細 10000 折抵後實付 9000）+ 均分差額模式（2 位參與者各折 500）
+  var resDisc = calcFn({
+    items: [
+      { price: 7000, assignees: ['m1'] },
+      { price: 3000, assignees: ['m2'] }
+    ],
+    totalAmount: 9000,
+    allMemberIds: members,
+    unassignedRule: 'ignore',
+    diffMode: 'equal',
+    decimals: 0
+  });
+  assertEq(resDisc.diff, -1000, '折扣差額應為 -1000');
+  assertEq(resDisc.shares.m1, 6500, '均分折扣 m1 應為 6500');
+  assertEq(resDisc.shares.m2, 2500, '均分折扣 m2 應為 2500');
+  assertEq(resDisc.shares.m1 + resDisc.shares.m2, 9000, '總和必須精準等於實付 9000');
+
+  // 情境 D：收據中含有負數自動折扣項目（指定給特定人的商品折扣 -500）
+  var resNegItem = calcFn({
+    items: [
+      { price: 2500, assignees: ['m1'] },
+      { price: -500, assignees: ['m1'] },
+      { price: 1000, assignees: ['m2'] }
+    ],
+    totalAmount: 3000,
+    allMemberIds: members,
+    unassignedRule: 'ignore',
+    diffMode: 'proportional',
+    decimals: 0
+  });
+  assertEq(resNegItem.shares.m1, 2000, 'm1 扣除專屬負數折扣後應為 2000');
+  assertEq(resNegItem.shares.m2, 1000, 'm2 維持 1000');
+})();
+
+// 12. 多趟旅程管理、舊版資料無損遷移與切換刪除保護測試
+(function testMultiTripStorage() {
+  var mem = {};
+  globalThis.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+    setItem: function (k, v) { mem[k] = String(v); },
+    removeItem: function (k) { delete mem[k]; }
+  };
+
+  // 模擬舊版 v1 單旅程資料
+  var legacyTrip = TabiNote.sampleData.createSampleState();
+  legacyTrip.trip.name = '舊版東京紀錄';
+  globalThis.localStorage.setItem('tabinote_state_v1', JSON.stringify(legacyTrip));
+
+  var migrated = TabiNote.storage.loadLocalState();
+  assertEq(migrated.trip.name, '舊版東京紀錄', '應無損遷移舊版 v1 旅程');
+  assertEq(TabiNote.storage.listTrips().length, 1, '遷移後清單應有 1 段旅程');
+
+  // 新增第 2 段獨旅旅程（不應覆蓋原本的東京紀錄）
+  var soloTrip = TabiNote.sampleData.createSoloSampleState();
+  soloTrip.trip.name = '2027 釜山獨旅';
+  soloTrip.trip.themeColor = 'sakura';
+  var added = TabiNote.storage.addTripToList(soloTrip);
+  assertEq(TabiNote.storage.listTrips().length, 2, '新增後清單應保留 2 段獨立旅程');
+  assertEq(TabiNote.storage.loadLocalState().trip.name, '2027 釜山獨旅', '新增後應自動切換為新旅程');
+
+  // 切回原本的第 1 段旅程
+  var switched = TabiNote.storage.switchToTrip(migrated.localId);
+  assertEq(switched.trip.name, '舊版東京紀錄', '應可無損切回原東京紀錄');
+  assertEq(switched.expenses.length, 12, '原東京紀錄 12 筆消費應完整保留');
+
+  // 刪除第 2 段旅程並確認最後一段不可刪除
+  var del1 = TabiNote.storage.deleteTripFromList(added.localId);
+  assertEq(del1.deleted, true, '應成功刪除第 2 段旅程');
+  assertEq(TabiNote.storage.listTrips().length, 1, '刪除後剩餘 1 段旅程');
+  var delLast = TabiNote.storage.deleteTripFromList(migrated.localId);
+  assertEq(delLast.deleted, false, '最後 1 段旅程應受保護不可刪除');
+
+  delete globalThis.localStorage;
+})();
+
+print('====================================');
+print('測試結果：通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
+print('====================================');
+
+if (failed > 0) {
+  throw new Error('單元測試失敗：共 ' + failed + ' 項未通過');
+}

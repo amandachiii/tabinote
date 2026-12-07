@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>旅帳 TabiNote — 旅遊分帳與信用卡回饋記帳本</title>
+  <meta name="description" content="日系清爽簡約風旅遊記帳網頁，支援多幣別即時匯率、信用卡回饋與上限追蹤、旅伴分帳代墊與獨旅模式、收據 AI 翻譯、消費圓餅圖與最小轉帳結算，支援 Supabase 多人即時同步。" />
+  <meta name="theme-color" content="#5C7C6B" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="旅帳 TabiNote" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235C7C6B'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h7' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='22' cy='21' r='2.5' fill='%23E9F0EC'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles/tokens.css?v=20261207d" />
+  <link rel="stylesheet" href="styles/base.css?v=20261207d" />
+  <link rel="stylesheet" href="styles/layout.css?v=20261207d" />
+  <link rel="stylesheet" href="styles/components.css?v=20261207l" />
+
+  <!-- Supabase JS v2 (固定版本；若處於離線環境將自動安全降級為本機模式) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+
+  <!-- 核心配置與業務邏輯模組 -->
+  <script defer src="js/config.js?v=20261207k"></script>
+  <script defer src="js/constants.js?v=20261207d"></script>
+  <script defer src="js/currency.js?v=20261207d"></script>
+  <script defer src="js/categorizer.js?v=20261207d"></script>
+  <script defer src="js/rewards.js?v=20261207d"></script>
+  <script defer src="js/settlement.js?v=20261207i"></script>
+  <script defer src="js/sampleData.js?v=20261207d"></script>
+  <script defer src="js/receiptAi.js?v=20261207d"></script>
+  <script defer src="js/supabaseClient.js?v=20261207k"></script>
+  <script defer src="js/storage.js?v=20261207l"></script>
+
+  <!-- UI 圖示、SVG 圖表與視圖模組 -->
+  <script defer src="js/icons.js?v=20261207d"></script>
+  <script defer src="js/charts.js?v=20261207e"></script>
+  <script defer src="js/views/expensesView.js?v=20261207d"></script>
+  <script defer src="js/views/analyticsView.js?v=20261207e"></script>
+  <script defer src="js/views/rewardsView.js?v=20261207d"></script>
+  <script defer src="js/views/settlementView.js?v=20261207d"></script>
+  <script defer src="js/views/expenseModal.js?v=20261207i"></script>
+  <script defer src="js/views/settingsModal.js?v=20261207d"></script>
+  <script defer src="js/views/tripsModal.js?v=20261207l"></script>
+  <script defer src="js/app.js?v=20261207l"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 桌面左側導覽列 -->
+    <aside class="sidebar" aria-label="主導覽">
+      <div class="brand">
+        <div class="brand-mark" id="brand-mark"></div>
+        <div>
+          <div class="brand-title">旅帳 TabiNote</div>
+          <div class="brand-sub">Travel Ledger</div>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-block" id="sidebar-add-btn">
+        <span class="icon" style="width:17px;height:17px;" data-icon="plus"></span>
+        <span>記一筆消費</span>
+      </button>
+
+      <nav class="sidebar-nav" id="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="btn btn-secondary btn-block btn-sm" id="sidebar-trips-btn">
+          <span class="icon" style="width:15px;height:15px;" data-icon="book"></span>
+          <span>切換 / 建立新旅程</span>
+        </button>
+        <button type="button" class="btn btn-soft btn-block btn-sm" id="sidebar-share-btn">
+          <span class="icon" style="width:15px;height:15px;" data-icon="cloud"></span>
+          <span>雲端同步 / 分享旅程</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-block btn-sm" id="sidebar-settings-btn">
+          <span class="icon" style="width:15px;height:15px;" data-icon="settings"></span>
+          <span>旅程、匯率與信用卡設定</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主內容區 -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="trip-heading">
+            <div class="trip-title-row">
+              <button type="button" class="trip-switcher-btn" id="header-trip-switcher" title="點擊切換或建立新旅程">
+                <h1 class="trip-name" id="header-trip-name">旅帳 TabiNote</h1>
+                <span class="trip-switcher-caret">▾</span>
+              </button>
+              <span class="badge badge-accent" id="header-date-badge"></span>
+              <button type="button" class="badge badge-neutral" id="header-sync-badge" title="點擊開啟雲端同步設定"></button>
+            </div>
+            <div class="trip-meta-row" id="header-trip-meta"></div>
+          </div>
+
+          <div class="topbar-actions">
+            <div class="identity-select-wrap" id="identity-wrap" title="選擇目前操作身分（記帳時預設付款人）"></div>
+            <button type="button" class="icon-btn" id="header-share-btn" title="分享旅程與雲端同步" aria-label="分享旅程與雲端同步">
+              <span class="icon" style="width:18px;height:18px;" data-icon="share"></span>
+            </button>
+            <button type="button" class="icon-btn" id="header-settings-btn" title="旅程設定" aria-label="旅程設定">
+              <span class="icon" style="width:18px;height:18px;" data-icon="settings"></span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="page-content" id="page-content"></main>
+    </div>
+  </div>
+
+  <!-- 手機底部導覽與懸浮新增按鈕 -->
+  <nav class="bottom-nav" id="bottom-nav" aria-label="行動版分頁導覽"></nav>
+  <button type="button" class="fab-add" id="fab-add-btn" aria-label="新增一筆消費">
+    <span class="icon" style="width:18px;height:18px;" data-icon="plus"></span>
+    <span>記一筆</span>
+  </button>
+
+  <!-- 記帳彈窗 -->
+  <div class="modal-backdrop" id="expense-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="expense-modal-title">
+    <div class="modal-panel" id="expense-modal-panel"></div>
+  </div>
+
+  <!-- 旅程與雲端設定彈窗 -->
+  <div class="modal-backdrop" id="settings-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-panel modal-wide" id="settings-modal-panel"></div>
+  </div>
+
+  <!-- 我的旅程清單與建立新旅程彈窗 -->
+  <div class="modal-backdrop" id="trips-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="trips-modal-title">
+    <div class="modal-panel modal-wide" id="trips-modal-panel"></div>
+  </div>
+
+  <!-- 收據照片放大檢視 Lightbox -->
+  <div class="lightbox-backdrop" id="receipt-lightbox" role="dialog" aria-modal="true" aria-label="檢視收據原圖">
+    <button type="button" class="lightbox-close" id="lightbox-close-btn" aria-label="關閉預覽">✕</button>
+    <img id="lightbox-img" alt="消費明細收據照片" />
+  </div>
+
+  <!-- Toast 訊息容器 -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+</body>
+</html>

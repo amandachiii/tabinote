@@ -1,0 +1,32 @@
+{
+  "name": "旅帳 TabiNote — 旅遊分帳與信用卡回饋記帳本",
+  "short_name": "旅帳 TabiNote",
+  "description": "日系清爽簡約風旅遊記帳網頁，支援旅伴分帳與獨旅模式、即時匯率、個人專屬信用卡回饋追蹤、外語收據 AI 翻譯與圓餅圖匯總。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F5F0",
+  "theme_color": "#5C7C6B",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
