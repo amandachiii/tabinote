@@ -422,6 +422,7 @@
 
   /**
    * 同步目前登入 Google 帳號名下的所有雲端旅程至本機多旅程清單（跨裝置無縫同步）
+   * 同時清掉曾屬於別的帳號或雲端已不存在的陳舊雲端快取，確保各裝置雲端清單 100% 一致
    */
   function syncUserCloudTripsToList() {
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
@@ -429,10 +430,43 @@
       return Promise.resolve([]);
     }
     return TabiNote.supabaseClient.listMyCloudTrips(cfg.url, cfg.anonKey).then(function (cloudTrips) {
+      var store = readMultiStore();
+      var validShareCodes = {};
       cloudTrips.forEach(function (ct) {
+        if (ct && ct.cloud && ct.cloud.shareCode) {
+          validShareCodes[ct.cloud.shareCode] = true;
+        }
+      });
+
+      // 移除雲端已不屬於此帳號的舊雲端快取（保留本機未上傳旅程）
+      store.order = store.order.filter(function (id) {
+        var t = store.trips[id];
+        if (!t) return false;
+        if (t.cloud && t.cloud.shareCode && !validShareCodes[t.cloud.shareCode]) {
+          delete store.trips[id];
+          return false;
+        }
+        return true;
+      });
+      if (!store.trips[store.activeId] && store.order.length > 0) {
+        store.activeId = store.order[0];
+      }
+      writeMultiStore(store);
+
+      // 寫入／更新雲端最新旅程（維持最新排序在前）
+      cloudTrips.slice().reverse().forEach(function (ct) {
         saveLocalState(ct, true);
       });
       return cloudTrips;
+    });
+  }
+
+  function onAuthStateChange(callback) {
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    if (!cfg.isConfigured || !TabiNote.supabaseClient.hasSdk()) return null;
+    return TabiNote.supabaseClient.onAuthStateChange(cfg.url, cfg.anonKey, function (event, user) {
+      currentUser = user || null;
+      if (typeof callback === 'function') callback(event, currentUser);
     });
   }
 
@@ -674,6 +708,7 @@
     setPendingInviteCode: setPendingInviteCode,
     signInWithGoogle: signInWithGoogle,
     signOutGoogle: signOutGoogle,
+    onAuthStateChange: onAuthStateChange,
     syncUserCloudTripsToList: syncUserCloudTripsToList,
     getActiveMemberId: getActiveMemberId,
     setActiveMemberId: setActiveMemberId,

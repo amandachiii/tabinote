@@ -36,6 +36,7 @@
     });
 
     var currentUser = TabiNote.storage.getAuthUser();
+    var isSyncingList = false;
 
     var draft = {
       mode: 'group',
@@ -49,52 +50,81 @@
       uploadToCloud: Boolean(cfg.isConfigured && currentUser)
     };
 
+    function renderTripCard(entry, canDelete) {
+      var st = entry.state;
+      var theme = constants.getTheme(st.trip.themeColor);
+      var isSolo = st.trip.mode === 'solo';
+      var homeCur = st.trip.homeCurrency || 'TWD';
+      var currencies = st.trip.currencies || {};
+      var totalHome = (st.expenses || []).reduce(function (acc, exp) {
+        return acc + cur.convertToHome(exp.amount, exp.exchangeRate, homeCur, currencies);
+      }, 0);
+      var isCloud = Boolean(st.cloud && st.cloud.shareCode);
+      var isConfirming = confirmDeleteId === entry.localId;
+
+      return (
+        '<div class="trip-list-card' + (entry.isActive ? ' active' : '') + '">' +
+          '<button type="button" class="trip-list-main" data-switch-trip="' + esc(entry.localId) + '">' +
+            '<span class="trip-theme-orb" style="background:' + esc(theme.accent) + ';">' +
+              ui.icon('book', 16) +
+            '</span>' +
+            '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<strong style="font-size:0.95rem;color:var(--text-primary);">' + esc(st.trip.name) + '</strong>' +
+                (entry.isActive ? '<span class="badge badge-accent">目前使用</span>' : '') +
+              '</div>' +
+              '<div class="text-soft num" style="font-size:0.76rem;">' +
+                esc(st.trip.startDate) + ' ~ ' + esc(st.trip.endDate) + ' · ' +
+                (isSolo ? '獨旅模式' : (st.members.length + ' 位旅伴')) + ' · ' +
+                (isCloud ? ('邀請碼 ' + esc(st.cloud.shareCode)) : '僅存此裝置') +
+              '</div>' +
+            '</div>' +
+            '<div style="text-align:right;flex-shrink:0;">' +
+              '<div class="num" style="font-weight:700;font-size:0.92rem;color:var(--text-primary);">' + esc(cur.formatMoney(totalHome, homeCur, currencies)) + '</div>' +
+              '<div class="text-soft" style="font-size:0.73rem;">' + (st.expenses || []).length + ' 筆消費</div>' +
+            '</div>' +
+          '</button>' +
+          (canDelete
+            ? '<button type="button" class="btn btn-sm ' + (isConfirming ? 'btn-danger-soft' : 'btn-ghost') + ' trip-del-btn" data-delete-trip="' + esc(entry.localId) + '" title="從本機清單移除">' +
+                (isConfirming ? '確認移除？' : ui.icon('trash', 15)) +
+              '</button>'
+            : '') +
+        '</div>'
+      );
+    }
+
     function renderListTab() {
       var list = TabiNote.storage.listTrips();
+      var canDelete = list.length > 1;
+      var cloudEntries = list.filter(function (e) { return Boolean(e.state.cloud && e.state.cloud.shareCode); });
+      var localEntries = list.filter(function (e) { return !(e.state.cloud && e.state.cloud.shareCode); });
 
-      var cardsHtml = list.map(function (entry) {
-        var st = entry.state;
-        var theme = constants.getTheme(st.trip.themeColor);
-        var isSolo = st.trip.mode === 'solo';
-        var homeCur = st.trip.homeCurrency || 'TWD';
-        var currencies = st.trip.currencies || {};
-        var totalHome = (st.expenses || []).reduce(function (acc, exp) {
-          return acc + cur.convertToHome(exp.amount, exp.exchangeRate, homeCur, currencies);
-        }, 0);
-        var isCloud = Boolean(st.cloud && st.cloud.shareCode);
-        var canDelete = list.length > 1;
-        var isConfirming = confirmDeleteId === entry.localId;
-
-        return (
-          '<div class="trip-list-card' + (entry.isActive ? ' active' : '') + '">' +
-            '<button type="button" class="trip-list-main" data-switch-trip="' + esc(entry.localId) + '">' +
-              '<span class="trip-theme-orb" style="background:' + esc(theme.accent) + ';">' +
-                ui.icon('book', 16) +
+      var cloudSectionHtml = currentUser
+        ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+              '<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--accent);">' +
+                '<span class="sync-dot online"></span> 雲端同步旅程（手機／電腦自動一致 · ' + cloudEntries.length + ' 趟）' +
               '</span>' +
-              '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
-                  '<strong style="font-size:0.95rem;color:var(--text-primary);">' + esc(st.trip.name) + '</strong>' +
-                  (entry.isActive ? '<span class="badge badge-accent">目前使用</span>' : '') +
-                '</div>' +
-                '<div class="text-soft num" style="font-size:0.76rem;">' +
-                  esc(st.trip.startDate) + ' ~ ' + esc(st.trip.endDate) + ' · ' +
-                  (isSolo ? '獨旅模式' : (st.members.length + ' 位旅伴')) + ' · ' +
-                  (isCloud ? ('雲端 ' + esc(st.cloud.shareCode)) : '本機清單') +
-                '</div>' +
-              '</div>' +
-              '<div style="text-align:right;flex-shrink:0;">' +
-                '<div class="num" style="font-weight:700;font-size:0.92rem;color:var(--text-primary);">' + esc(cur.formatMoney(totalHome, homeCur, currencies)) + '</div>' +
-                '<div class="text-soft" style="font-size:0.73rem;">' + (st.expenses || []).length + ' 筆消費</div>' +
-              '</div>' +
-            '</button>' +
-            (canDelete
-              ? '<button type="button" class="btn btn-sm ' + (isConfirming ? 'btn-danger-soft' : 'btn-ghost') + ' trip-del-btn" data-delete-trip="' + esc(entry.localId) + '" title="從本機清單移除">' +
-                  (isConfirming ? '確認移除？' : ui.icon('trash', 15)) +
-                '</button>'
-              : '') +
+              '<button type="button" class="btn btn-ghost btn-sm" id="trips-refresh-cloud-btn"' + (isSyncingList ? ' disabled' : '') + '>' +
+                ui.icon('refresh', 13) + (isSyncingList ? ' 同步中...' : ' 立即同步') +
+              '</button>' +
+            '</div>' +
+            (cloudEntries.length > 0
+              ? '<div class="trip-list-stack">' + cloudEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>'
+              : '<div class="sub-card text-muted" style="font-size:0.82rem;">此 Google 帳號目前還沒有雲端旅程；建立新旅程時勾選「同步雲端」，或把下方本機旅程上傳即可跨裝置同步。</div>') +
           '</div>'
-        );
-      }).join('');
+        : '';
+
+      var localSectionHtml = localEntries.length > 0
+        ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+              '<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--text-secondary);">' +
+                '<span class="sync-dot"></span> 僅存此裝置的本機旅程（不同步到其他裝置 · ' + localEntries.length + ' 趟）' +
+              '</span>' +
+            '</div>' +
+            '<div class="trip-list-stack">' + localEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>' +
+          '</div>'
+        : '';
 
       var joinRowHtml = cfg.isConfigured
         ? (currentUser
@@ -129,10 +159,11 @@
 
       return (
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
-          '<span class="text-muted" style="font-size:0.84rem;">共 ' + list.length + ' 段旅程，點選任一卡片即可切換（各自保留記帳、主題色與結算）。</span>' +
+          '<span class="text-muted" style="font-size:0.84rem;">共 ' + list.length + ' 段旅程，點選任一卡片即可切換。</span>' +
           '<button type="button" class="btn btn-primary btn-sm" id="goto-create-trip-btn">' + ui.icon('plus', 14) + ' 建立新旅程</button>' +
         '</div>' +
-        '<div class="trip-list-stack">' + cardsHtml + '</div>' +
+        cloudSectionHtml +
+        localSectionHtml +
         joinRowHtml +
         shareAppHtml
       );
@@ -352,6 +383,13 @@
         });
       }
 
+      var refreshCloudBtn = panel.querySelector('#trips-refresh-cloud-btn');
+      if (refreshCloudBtn) {
+        refreshCloudBtn.addEventListener('click', function () {
+          refreshCloudTrips(true);
+        });
+      }
+
       // Create tab events
       panel.querySelectorAll('[data-new-mode]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -484,8 +522,33 @@
       }
     }
 
+    function refreshCloudTrips(showSuccessToast) {
+      if (!currentUser || isSyncingList) return;
+      isSyncingList = true;
+      render();
+      TabiNote.storage.syncUserCloudTripsToList()
+        .then(function (cloudTrips) {
+          isSyncingList = false;
+          render();
+          if (showSuccessToast) {
+            ctx.onToast('已同步最新雲端清單（共 ' + cloudTrips.length + ' 趟雲端旅程）');
+          }
+        })
+        .catch(function (err) {
+          isSyncingList = false;
+          render();
+          if (showSuccessToast) {
+            ctx.onToast('雲端清單同步失敗：' + ((err && err.message) || ''), true);
+          }
+        });
+    }
+
     render();
     backdrop.classList.add('open');
+    // 打開旅程清單時若已登入 Google，自動在背景拉取最新雲端旅程列表
+    if (activeTab === 'list' && currentUser) {
+      refreshCloudTrips(false);
+    }
   }
 
   TabiNote.views = TabiNote.views || {};

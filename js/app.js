@@ -791,15 +791,20 @@
     }
 
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && TabiNote.storage.isCloudActive(appState)) {
-        TabiNote.storage.pullCloudState(appState)
-          .then(function (fresh) {
-            if (fresh) {
-              appState = fresh;
-              renderAll();
-            }
-          })
-          .catch(function () {});
+      if (document.visibilityState === 'visible') {
+        if (TabiNote.storage.getAuthUser()) {
+          TabiNote.storage.syncUserCloudTripsToList().catch(function () {});
+        }
+        if (TabiNote.storage.isCloudActive(appState)) {
+          TabiNote.storage.pullCloudState(appState)
+            .then(function (fresh) {
+              if (fresh) {
+                appState = fresh;
+                renderAll();
+              }
+            })
+            .catch(function () {});
+        }
       }
     });
 
@@ -859,6 +864,21 @@
     registerPwaServiceWorker();
     appState = TabiNote.storage.loadLocalState();
     renderAll();
+
+    TabiNote.storage.onAuthStateChange(function (event, user) {
+      if (event === 'SIGNED_IN' && user) {
+        TabiNote.storage.syncUserCloudTripsToList()
+          .then(function () {
+            appState = TabiNote.storage.loadLocalState();
+            renderAll();
+          })
+          .catch(function () {
+            renderAll();
+          });
+      } else if (event === 'SIGNED_OUT') {
+        renderAll();
+      }
+    });
 
     TabiNote.storage.initLoad().then(function (res) {
       appState = res.state;
