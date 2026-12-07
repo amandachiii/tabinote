@@ -282,9 +282,12 @@
           '</div>' +
         '</div>';
 
-      // 旅伴模式下僅顯示目前操作身分本人的信用卡，保護回饋設定隱私
+      // 信用卡依 Google 帳號隔離：已登入時一律顯示綁定於此帳號的所有卡片（不因切換對應旅伴而消失）
+      var authUserForCards = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
+      var viewerUserId = authUserForCards ? authUserForCards.id : null;
       var cards = state.paymentMethods.filter(function (p) {
         if (p.type !== 'card') return false;
+        if (viewerUserId && p.ownerUserId) return p.ownerUserId === viewerUserId;
         if (isSolo) return true;
         return !p.ownerId || p.ownerId === viewerId;
       });
@@ -363,12 +366,15 @@
 
       var headerTip = isSolo
         ? '信用卡與回饋'
-        : '信用卡（僅顯示 ' + viewerName + ' 本人）';
+        : '我的信用卡';
 
       return (
         nonCardSection +
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px;">' +
-          '<strong style="font-size:0.9rem;">' + esc(headerTip) + '</strong>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<strong style="font-size:0.9rem;">' + esc(headerTip) + '</strong>' +
+            (viewerUserId ? '<span class="badge badge-accent">綁定 Google 帳號</span>' : '') +
+          '</div>' +
           '<button type="button" class="btn btn-primary btn-sm" id="add-card-btn">' + ui.icon('plus', 14) + ' 新增信用卡</button>' +
         '</div>' +
         (cardBlocks || '<div class="sub-card text-muted" style="text-align:center;">尚無信用卡</div>')
@@ -754,13 +760,17 @@
       if (addCardBtn) {
         addCardBtn.addEventListener('click', function () {
           var viewerId = selectedMemberId || (state.members[0] && state.members[0].id) || null;
+          var authUser = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
           var cardCount = state.paymentMethods.filter(function (p) { return p.type === 'card'; }).length;
+          var uniqueSuffix = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
           state.paymentMethods.push({
-            id: 'pm_card_' + Date.now().toString(36),
+            id: 'pm_card_' + uniqueSuffix,
+            accountCardId: 'uc_' + uniqueSuffix,
             type: 'card',
             name: '新信用卡 ' + (cardCount + 1),
             color: constants.CARD_COLORS[cardCount % constants.CARD_COLORS.length],
             ownerId: viewerId,
+            ownerUserId: authUser ? authUser.id : null,
             domesticRate: 1.0,
             overseasRate: 3.0,
             fxFeeRate: 1.5,

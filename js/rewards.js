@@ -184,20 +184,25 @@
   }
 
   /**
-   * 判斷該筆消費的信用卡回饋是否屬於指定檢視者（刷卡人本人才能看到）
+   * 判斷該筆消費的信用卡回饋是否屬於指定檢視者（刷卡人本人或登入帳號持卡人才能看到）
    */
-  function isRewardVisibleToViewer(expense, card, viewerMemberId) {
+  function isRewardVisibleToViewer(expense, card, viewerMemberId, viewerUserId) {
     if (!card || card.type !== 'card') return false;
+    if (viewerUserId && card.ownerUserId) {
+      return card.ownerUserId === viewerUserId;
+    }
     if (!viewerMemberId) return true;
-    // 該筆消費必須是檢視者本人刷卡付款；若卡片有設定持卡人，持卡人也須與刷卡人一致或未指定
     return expense.payerId === viewerMemberId;
   }
 
   /**
    * 判斷一張信用卡是否應顯示給指定檢視者（在信用卡回饋頁與個人統計中使用）
    */
-  function isCardOwnedByViewer(card, viewerMemberId) {
+  function isCardOwnedByViewer(card, viewerMemberId, viewerUserId) {
     if (!card || card.type !== 'card') return false;
+    if (viewerUserId && card.ownerUserId) {
+      return card.ownerUserId === viewerUserId;
+    }
     if (!viewerMemberId) return true;
     if (!card.ownerId) return true;
     return card.ownerId === viewerMemberId;
@@ -209,14 +214,15 @@
    * @param {Array} paymentMethods
    * @param {string} homeCurrency
    * @param {Object} currencies
-   * @param {{ viewerMemberId?: string|null }} [options] 若指定 viewerMemberId，僅計算並顯示該刷卡人本人的卡片與刷卡回饋
+   * @param {{ viewerMemberId?: string|null, viewerUserId?: string|null }} [options]
    */
   function calculateCardSummaries(expenses, paymentMethods, homeCurrency, currencies, options) {
     var opts = options || {};
     var viewerId = opts.viewerMemberId || null;
+    var viewerUserId = opts.viewerUserId || null;
 
     var cards = (paymentMethods || []).filter(function (pm) {
-      return pm.type === 'card' && isCardOwnedByViewer(pm, viewerId);
+      return pm.type === 'card' && isCardOwnedByViewer(pm, viewerId, viewerUserId);
     });
 
     // 依日期與 id 排序以穩定累計上限
@@ -275,8 +281,8 @@
       var exp = sortedExpenses[i];
       var entry = cardMap[exp.paymentMethodId];
       if (!entry) continue;
-      // 若啟用檢視者過濾，僅計算檢視者本人作為刷卡人 (payerId) 的交易回饋
-      if (viewerId && !isRewardVisibleToViewer(exp, entry.card, viewerId)) continue;
+      // 若啟用檢視者過濾，僅計算檢視者本人（登入帳號或刷卡人）的交易回饋
+      if ((viewerId || viewerUserId) && !isRewardVisibleToViewer(exp, entry.card, viewerId, viewerUserId)) continue;
 
       var calc = calculateExpenseReward(
         exp,

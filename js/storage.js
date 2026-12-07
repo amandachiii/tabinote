@@ -7,12 +7,14 @@
   var MULTI_STORE_KEY = 'tabinote_trips_v2';
   var ACTIVE_MEMBER_KEY = 'tabinote_active_member_v1';
   var ACTIVE_MEMBER_MAP_KEY = 'tabinote_active_member_map_v1';
+  var ACCOUNT_CARDS_KEY = 'tabinote_account_cards_v1';
   var PENDING_INVITE_KEY = 'tabinote_pending_invite_v1';
   var ONBOARDED_KEY = 'tabinote_onboarded_v1';
 
   var realtimeSub = null;
   var realtimeTimer = null;
   var currentUser = null;
+  var accountCardsCache = null;
 
   function makeLocalTripId() {
     return 'lt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
@@ -267,8 +269,177 @@
     stopRealtime();
     var cfg = TabiNote.config.getRuntimeSupabaseConfig();
     currentUser = null;
+    accountCardsCache = null;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(ACCOUNT_CARDS_KEY);
+    } catch (_) {
+      // ignore
+    }
     if (!cfg.isConfigured || !TabiNote.supabaseClient.hasSdk()) return Promise.resolve();
     return TabiNote.supabaseClient.signOut(cfg.url, cfg.anonKey);
+  }
+
+  // ---- 帳號層級個人信用卡夾（綁定 Google 帳號，跨旅程永久保留） ----
+
+  function normalizeAccountCard(card, idx) {
+    var cid = card.accountCardId || card.id || ('uc_' + Date.now().toString(36) + '_' + idx);
+    return {
+      id: cid,
+      accountCardId: cid,
+      type: 'card',
+      name: (card.name || '').trim() || ('信用卡 ' + (idx + 1)),
+      color: card.color || '#5C7C6B',
+      ownerUserId: (currentUser && currentUser.id) || card.ownerUserId || null,
+      domesticRate: Number(card.domesticRate || 0),
+      overseasRate: Number(card.overseasRate || 0),
+      fxFeeRate: Number(card.fxFeeRate !== undefined ? card.fxFeeRate : 1.5),
+      rewardCap: card.rewardCap !== null && card.rewardCap !== '' && card.rewardCap !== undefined
+        ? Number(card.rewardCap)
+        : null,
+      bonusRules: Array.isArray(card.bonusRules) ? JSON.parse(JSON.stringify(card.bonusRules)) : [],
+      updatedAt: card.updatedAt || new Date().toISOString()
+    };
+  }
+
+  function getSavedAccountCards() {
+    if (Array.isArray(accountCardsCache)) {
+      return JSON.parse(JSON.stringify(accountCardsCache));
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var raw = localStorage.getItem(ACCOUNT_CARDS_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            accountCardsCache = parsed;
+            return JSON.parse(JSON.stringify(parsed));
+          }
+        }
+      }
+    } catch (_) {
+      // ignore
+    }
+    return [];
+  }
+
+  function setSavedAccountCardsLocal(cards) {
+    var clean = (cards || [])
+      .filter(function (c) { return c && c.type === 'card'; })
+      .map(normalizeAccountCard);
+    accountCardsCache = clean;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ACCOUNT_CARDS_KEY, JSON.stringify(clean));
+      }
+    } catch (_) {
+      // ignore
+    }
+    return JSON.parse(JSON.stringify(clean));
+  }
+
+  function syncAccountCardsFromCloud() {
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    if (!cfg.isConfigured || !currentUser || !TabiNote.supabaseClient.hasSdk()) {
+      return Promise.resolve(getSavedAccountCards());
+    }
+    return TabiNote.supabaseClient.listMyAccountCards(cfg.url, cfg.anonKey).then(function (cards) {
+      return setSavedAccountCardsLocal(cards);
+    });
+  }
+
+  function saveAccountCards(cards) {
+    var clean = setSavedAccountCardsLocal(cards);
+    var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+    if (!cfg.isConfigured || !currentUser || !TabiNote.supabaseClient.hasSdk()) {
+      return Promise.resolve(clean);
+    }
+    return TabiNote.supabaseClient.syncMyAccountCards(cfg.url, cfg.anonKey, clean).then(function (saved) {
+      return setSavedAccountCardsLocal(saved);
+    });
+  }
+
+  /**
+   * 將帳號綁定的個人信用卡安全合併進指定旅程：
+   * - 不重複新增同名／同 ID 卡片
+   * - 自動補齊 ownerUserId 與帳號最新規則（避免換旅程或換裝置卡片消失）
+   */
+  function mergeAccountCardsIntoState(state, activeMemberId) {
+    if (!state || !Array.isArray(state.paymentMethods)) {
+      return { state: state, changed: false };
+    }
+    var accountCards = getSavedAccountCards();
+    if (accountCards.length === 0) {
+      return { state: state, changed: false };
+    }
+
+    var userId = currentUser ? currentUser.id : null;
+    var memberId = activeMemberId || getActiveMemberId(state.members, state);
+    var sharePrefix = (state.cloud && state.cloud.shareCode)
+      ? state.cloud.shareCode.replace(/[^a-z0-9]/g, '') + '_'
+      : '';
+    var changed = false;
+
+    accountCards.forEach(function (uc, idx) {
+      var ucName = (uc.name || '').trim();
+      var existing = state.paymentMethods.find(function (pm) {
+        if (!pm || pm.type !== 'card') return false;
+        if (userId && pm.ownerUserId && pm.ownerUserId !== userId) return false;
+        if (pm.accountCardId && pm.accountCardId === uc.id) return true;
+        if (pm.id === uc.id) return true;
+        return ucName && (pm.name || '').trim() === ucName;
+      });
+
+      if (existing) {
+        if (!existing.accountCardId) {
+          existing.accountCardId = uc.id;
+          changed = true;
+        }
+        if (userId && !existing.ownerUserId) {
+          existing.ownerUserId = userId;
+          changed = true;
+        }
+        // 若帳號內卡片有更新時間且比目前旅程狀態新，同步最新回饋與加碼規則
+        if (uc.updatedAt && state.updatedAt && uc.updatedAt > state.updatedAt) {
+          existing.name = uc.name;
+          existing.color = uc.color;
+          existing.domesticRate = uc.domesticRate;
+          existing.overseasRate = uc.overseasRate;
+          existing.fxFeeRate = uc.fxFeeRate;
+          existing.rewardCap = uc.rewardCap;
+          existing.bonusRules = JSON.parse(JSON.stringify(uc.bonusRules || []));
+          changed = true;
+        }
+        return;
+      }
+
+      var baseId = sharePrefix + 'pm_card_' + String(uc.id).replace(/^uc_/, '').slice(0, 16);
+      var newId = baseId;
+      var suffix = 1;
+      while (state.paymentMethods.some(function (pm) { return pm.id === newId; })) {
+        newId = baseId + '_' + (suffix++);
+      }
+
+      state.paymentMethods.push({
+        id: newId,
+        accountCardId: uc.id,
+        type: 'card',
+        name: uc.name,
+        color: uc.color || (TabiNote.constants.CARD_COLORS[idx % TabiNote.constants.CARD_COLORS.length]),
+        ownerId: memberId,
+        ownerUserId: userId,
+        domesticRate: uc.domesticRate,
+        overseasRate: uc.overseasRate,
+        fxFeeRate: uc.fxFeeRate,
+        rewardCap: uc.rewardCap,
+        bonusRules: JSON.parse(JSON.stringify(uc.bonusRules || []))
+      });
+      changed = true;
+    });
+
+    if (changed) {
+      saveLocalState(state);
+    }
+    return { state: state, changed: changed };
   }
 
   function readActiveMemberMap() {
@@ -613,12 +784,21 @@
         var joinError = joinedResult && joinedResult._joinError ? joinedResult._joinError : null;
         var activeAfterJoin = joinedResult && !joinError ? joinedResult : null;
 
-        return syncUserCloudTripsToList()
-          .catch(function () { return []; })
-          .then(function (cloudTrips) {
+        return Promise.all([
+          syncUserCloudTripsToList().catch(function () { return []; }),
+          syncAccountCardsFromCloud().catch(function () { return []; })
+        ])
+          .then(function (pair) {
+            var cloudTrips = pair[0] || [];
             if (activeAfterJoin) {
+              var mergedJoined = mergeAccountCardsIntoState(activeAfterJoin);
+              if (mergedJoined.changed && isCloudActive(mergedJoined.state)) {
+                TabiNote.supabaseClient.syncPaymentMethods(
+                  cfg.url, cfg.anonKey, mergedJoined.state.cloud.shareCode, mergedJoined.state.cloud.tripId, mergedJoined.state.paymentMethods
+                ).catch(function () {});
+              }
               return {
-                state: activeAfterJoin,
+                state: mergedJoined.state,
                 user: currentUser,
                 mode: 'cloud',
                 pendingInviteCode: '',
@@ -626,16 +806,22 @@
               };
             }
 
-            // 若目前本機 active trip 對應到雲端，載入最新雲端版
+            // 若目前本機 active trip 對應到雲端，載入最新雲端版並自動帶入帳號綁定信用卡
             if (local.cloud && local.cloud.tripId) {
               return TabiNote.supabaseClient
                 .loadTripById(cfg.url, cfg.anonKey, local.cloud.tripId)
                 .then(function (fresh) {
                   fresh.localId = local.localId;
                   var saved = saveLocalState(fresh);
-                  setUrlTripCode(saved.cloud.shareCode);
+                  var mergedFresh = mergeAccountCardsIntoState(saved);
+                  if (mergedFresh.changed && isCloudActive(mergedFresh.state)) {
+                    TabiNote.supabaseClient.syncPaymentMethods(
+                      cfg.url, cfg.anonKey, mergedFresh.state.cloud.shareCode, mergedFresh.state.cloud.tripId, mergedFresh.state.paymentMethods
+                    ).catch(function () {});
+                  }
+                  setUrlTripCode(mergedFresh.state.cloud.shareCode);
                   return {
-                    state: saved,
+                    state: mergedFresh.state,
                     user: currentUser,
                     mode: 'cloud',
                     pendingInviteCode: '',
@@ -643,8 +829,9 @@
                   };
                 })
                 .catch(function () {
+                  var mergedFallback = mergeAccountCardsIntoState(local);
                   return {
-                    state: local,
+                    state: mergedFallback.state,
                     user: currentUser,
                     mode: 'local',
                     pendingInviteCode: '',
@@ -656,9 +843,15 @@
             // 若本機還是空白新旅程且雲端已有屬於此帳號的旅程，自動切到最新雲端旅程
             if ((!local.expenses || local.expenses.length === 0) && cloudTrips.length > 0) {
               var latest = saveLocalState(cloudTrips[0]);
-              setUrlTripCode(latest.cloud.shareCode);
+              var mergedLatest = mergeAccountCardsIntoState(latest);
+              if (mergedLatest.changed && isCloudActive(mergedLatest.state)) {
+                TabiNote.supabaseClient.syncPaymentMethods(
+                  cfg.url, cfg.anonKey, mergedLatest.state.cloud.shareCode, mergedLatest.state.cloud.tripId, mergedLatest.state.paymentMethods
+                ).catch(function () {});
+              }
+              setUrlTripCode(mergedLatest.state.cloud.shareCode);
               return {
-                state: latest,
+                state: mergedLatest.state,
                 user: currentUser,
                 mode: 'cloud',
                 pendingInviteCode: '',
@@ -666,10 +859,11 @@
               };
             }
 
+            var finalLocal = mergeAccountCardsIntoState(loadLocalState()).state;
             return {
-              state: loadLocalState(),
+              state: finalLocal,
               user: currentUser,
-              mode: isCloudActive(local) ? 'cloud' : 'local',
+              mode: isCloudActive(finalLocal) ? 'cloud' : 'local',
               pendingInviteCode: '',
               notice: joinError ? ('加入邀請碼失敗：' + joinError) : null
             };
@@ -802,6 +996,10 @@
     signOutGoogle: signOutGoogle,
     onAuthStateChange: onAuthStateChange,
     syncUserCloudTripsToList: syncUserCloudTripsToList,
+    getSavedAccountCards: getSavedAccountCards,
+    syncAccountCardsFromCloud: syncAccountCardsFromCloud,
+    saveAccountCards: saveAccountCards,
+    mergeAccountCardsIntoState: mergeAccountCardsIntoState,
     getActiveMemberId: getActiveMemberId,
     setActiveMemberId: setActiveMemberId,
     persistActiveMemberId: persistActiveMemberId,

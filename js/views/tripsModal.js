@@ -27,16 +27,18 @@
     var startDef = todayIso();
     var endDef = addDaysIso(startDef, 4);
 
-    // 目前旅程中屬於本人的信用卡（供新建旅程時一鍵沿用）
+    // 優先從 Google 帳號綁定的信用卡夾取得已存卡片；若為離線本機模式則沿用目前旅程本人的信用卡
     var currentState = ctx.state;
+    var currentUser = TabiNote.storage.getAuthUser();
     var currentViewerId = ctx.activeMemberId || (currentState.members[0] && currentState.members[0].id) || null;
-    var reusableCards = (currentState.paymentMethods || []).filter(function (pm) {
+    var accountCards = TabiNote.storage.getSavedAccountCards ? TabiNote.storage.getSavedAccountCards() : [];
+    var tripMyCards = (currentState.paymentMethods || []).filter(function (pm) {
       if (pm.type !== 'card') return false;
+      if (currentUser && pm.ownerUserId) return pm.ownerUserId === currentUser.id;
       if (currentState.trip.mode === 'solo') return true;
       return !pm.ownerId || pm.ownerId === currentViewerId;
     });
-
-    var currentUser = TabiNote.storage.getAuthUser();
+    var reusableCards = accountCards.length > 0 ? accountCards : tripMyCards;
     var isSyncingList = false;
 
     var draft = {
@@ -496,20 +498,25 @@
             }];
           }
 
-          // 若勾選沿用現有信用卡規則，自動複製並綁定到新旅程的第一位成員（自己）
+          // 若勾選沿用帳號信用卡，自動複製並保留 accountCardId 與 ownerUserId 綁定
           if (draft.reuseMyCards && reusableCards.length > 0) {
             var ownerId = base.members[0].id;
             var nonCards = base.paymentMethods.filter(function (pm) { return pm.type !== 'card'; });
             var copiedCards = reusableCards.map(function (c, i) {
               var clone = JSON.parse(JSON.stringify(c));
+              clone.accountCardId = c.accountCardId || c.id;
               clone.id = 'pm_card_' + Date.now().toString(36) + '_' + (i + 1);
               clone.ownerId = ownerId;
+              clone.ownerUserId = currentUser ? currentUser.id : (c.ownerUserId || null);
               return clone;
             });
             base.paymentMethods = nonCards.concat(copiedCards);
           } else {
             base.paymentMethods.forEach(function (pm) {
-              if (pm.type === 'card') pm.ownerId = base.members[0].id;
+              if (pm.type === 'card') {
+                pm.ownerId = base.members[0].id;
+                pm.ownerUserId = currentUser ? currentUser.id : null;
+              }
             });
           }
 

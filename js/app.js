@@ -258,6 +258,21 @@
     activeMemberId = TabiNote.storage.getActiveMemberId(appState.members, appState);
   }
 
+  function hydrateAccountCardsIntoActiveTrip() {
+    if (!appState) return;
+    var memberId = TabiNote.storage.getActiveMemberId(appState.members, appState);
+    var res = TabiNote.storage.mergeAccountCardsIntoState(appState, memberId);
+    if (res && res.changed) {
+      appState = res.state;
+      if (TabiNote.storage.isCloudActive(appState)) {
+        var cfg = TabiNote.config.getRuntimeSupabaseConfig();
+        TabiNote.supabaseClient.syncPaymentMethods(
+          cfg.url, cfg.anonKey, appState.cloud.shareCode, appState.cloud.tripId, appState.paymentMethods
+        ).catch(function () {});
+      }
+    }
+  }
+
   function renderMainView() {
     var container = document.getElementById('page-content');
     if (!container) return;
@@ -367,6 +382,7 @@
         TabiNote.storage.joinCloudTrip(code)
           .then(function (cloudState) {
             appState = cloudState;
+            hydrateAccountCardsIntoActiveTrip();
             expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             resetAnalyticsFilter();
             exitWelcome();
@@ -439,6 +455,7 @@
         var next = TabiNote.storage.switchToTrip(localId);
         if (!next) return;
         appState = next;
+        hydrateAccountCardsIntoActiveTrip();
         expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
         resetAnalyticsFilter();
         if (appState.trip.mode === 'solo' && currentTab === 'settlement') currentTab = 'expenses';
@@ -450,6 +467,7 @@
             .then(function (fresh) {
               if (fresh) {
                 appState = fresh;
+                hydrateAccountCardsIntoActiveTrip();
                 renderAll();
               }
             })
@@ -527,6 +545,7 @@
         return TabiNote.storage.joinCloudTrip(shareCode)
           .then(function (cloudState) {
             appState = cloudState;
+            hydrateAccountCardsIntoActiveTrip();
             expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             resetAnalyticsFilter();
             bindRealtime();
@@ -636,9 +655,27 @@
         if (appState.trip.mode === 'solo' && currentTab === 'settlement') {
           currentTab = 'expenses';
         }
+
+        // 將本人的信用卡同步綁定至 Google 帳號信用卡夾（跨旅程、跨裝置永久保留）
+        var authUser = TabiNote.storage.getAuthUser();
+        var viewerUserId = authUser ? authUser.id : null;
+        var myCards = (appState.paymentMethods || []).filter(function (pm) {
+          if (pm.type !== 'card') return false;
+          if (viewerUserId && pm.ownerUserId) return pm.ownerUserId === viewerUserId;
+          if (appState.trip.mode === 'solo') return true;
+          return !pm.ownerId || pm.ownerId === activeMemberId;
+        }).map(function (c) {
+          if (viewerUserId && !c.ownerUserId) c.ownerUserId = viewerUserId;
+          if (!c.accountCardId) c.accountCardId = c.id;
+          return c;
+        });
+
         renderAll();
-        showToast('設定已儲存');
-        var saveJobs = [TabiNote.storage.persistTripAndSettings(appState)];
+        showToast(viewerUserId ? '設定與帳號信用卡已儲存' : '設定已儲存');
+        var saveJobs = [
+          TabiNote.storage.persistTripAndSettings(appState),
+          TabiNote.storage.saveAccountCards(myCards)
+        ];
         if (selectedMemberId) {
           saveJobs.push(TabiNote.storage.persistActiveMemberId(appState, selectedMemberId));
         }
@@ -670,6 +707,7 @@
         return TabiNote.storage.joinCloudTrip(shareCode)
           .then(function (cloudState) {
             appState = cloudState;
+            hydrateAccountCardsIntoActiveTrip();
             expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             bindRealtime();
             renderAll();
@@ -803,13 +841,20 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         if (TabiNote.storage.getAuthUser()) {
-          TabiNote.storage.syncUserCloudTripsToList().catch(function () {});
+          Promise.all([
+            TabiNote.storage.syncUserCloudTripsToList().catch(function () {}),
+            TabiNote.storage.syncAccountCardsFromCloud().catch(function () {})
+          ]).then(function () {
+            hydrateAccountCardsIntoActiveTrip();
+            renderAll();
+          });
         }
         if (TabiNote.storage.isCloudActive(appState)) {
           TabiNote.storage.pullCloudState(appState)
             .then(function (fresh) {
               if (fresh) {
                 appState = fresh;
+                hydrateAccountCardsIntoActiveTrip();
                 renderAll();
               }
             })
@@ -877,9 +922,13 @@
 
     TabiNote.storage.onAuthStateChange(function (event, user) {
       if (event === 'SIGNED_IN' && user) {
-        TabiNote.storage.syncUserCloudTripsToList()
+        Promise.all([
+          TabiNote.storage.syncUserCloudTripsToList().catch(function () {}),
+          TabiNote.storage.syncAccountCardsFromCloud().catch(function () {})
+        ])
           .then(function () {
             appState = TabiNote.storage.loadLocalState();
+            hydrateAccountCardsIntoActiveTrip();
             renderAll();
           })
           .catch(function () {

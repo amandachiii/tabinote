@@ -653,6 +653,42 @@ function assertApprox(actual, expected, eps, msg) {
   assertEq(capSummary.expenseRewardById.ex_b2.isCapped, true, '第 2 筆消費應標記為觸及上限');
   assertEq(capSummary.expenseRewardById.ex_b2.actualReward, 160, '第 2 筆實際回饋應為基本 60 + 剩餘加碼 100 = 160');
 
+  // 測試帳號綁定信用卡夾：登入 Google 帳號後，即使 activeMemberId 不同仍應顯示自己的卡，且合併進新旅程不重複
+  TabiNote.storage.setAuthUser({ id: 'user_google_1', name: '小美', email: 'me@example.com' });
+  var myAccountCard = {
+    id: 'uc_jcard',
+    accountCardId: 'uc_jcard',
+    type: 'card',
+    name: '富邦J卡',
+    color: '#5C7C6B',
+    ownerId: 'm_3',
+    ownerUserId: 'user_google_1',
+    domesticRate: 1.0,
+    overseasRate: 3.0,
+    fxFeeRate: 1.5,
+    rewardCap: 1000,
+    bonusRules: [{ id: 'br_1', label: '日本實體', category: 'all', currency: 'JPY', extraRate: 3.0, rewardCap: 600 }]
+  };
+  var crossMemberSum = TabiNote.rewards.calculateCardSummaries(
+    [{ id: 'ex_cm', date: '2026-12-08', amount: 10000, currency: 'JPY', exchangeRate: 0.2, category: 'food', payerId: 'm_3', paymentMethodId: 'uc_jcard' }],
+    [myAccountCard],
+    'TWD',
+    TabiNote.constants.DEFAULT_CURRENCIES,
+    { viewerMemberId: 'm_1', viewerUserId: 'user_google_1' }
+  );
+  assertEq(crossMemberSum.cards.length, 1, '已登入 Google 帳號時，不應因對應旅伴 ID 不同而隱藏自己的信用卡');
+  assertEq(crossMemberSum.cards[0].actualReward, 120, '應正常計算帳號綁定信用卡的回饋金額');
+
+  TabiNote.storage.saveAccountCards([myAccountCard]);
+  var joinedTrip = TabiNote.sampleData.createEmptyState('group', 'matcha');
+  joinedTrip.paymentMethods = [{ id: 'pm_cash', type: 'cash', name: '現金', color: '#7D9282' }];
+  var merged1 = TabiNote.storage.mergeAccountCardsIntoState(joinedTrip, 'm_1');
+  assertEq(merged1.changed, true, '加入新旅程時應自動帶入帳號綁定的信用卡');
+  assertEq(merged1.state.paymentMethods.filter(function (p) { return p.type === 'card'; }).length, 1, '合併後應包含 1 張帳號信用卡');
+  var merged2 = TabiNote.storage.mergeAccountCardsIntoState(merged1.state, 'm_1');
+  assertEq(merged2.changed, false, '重複合併不應重複新增同名信用卡');
+  TabiNote.storage.setAuthUser(null);
+
   delete globalThis.localStorage;
 })();
 

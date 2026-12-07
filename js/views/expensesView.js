@@ -43,13 +43,15 @@
     state.paymentMethods.forEach(function (pm) { pmMap[pm.id] = pm; });
     var activeMember = memberMap[activeMemberId] || state.members[0];
 
-    // 信用卡回饋僅統計目前操作身分（刷卡人本人），不顯示或平分他人回饋
+    // 信用卡回饋僅統計目前登入帳號／操作身分本人的刷卡，不顯示或平分他人回饋
+    var authUser = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
+    var viewerUserId = authUser ? authUser.id : null;
     var rewardSummary = TabiNote.rewards.calculateCardSummaries(
       state.expenses,
       state.paymentMethods,
       homeCur,
       currencies,
-      { viewerMemberId: isSolo ? null : activeMemberId }
+      { viewerMemberId: isSolo ? null : activeMemberId, viewerUserId: viewerUserId }
     );
 
     var grandTotalHome = 0;
@@ -249,8 +251,13 @@
           }
 
           var pmLabel = (pm && pm.name) || '信用卡';
+          var isMyCard = pm && pm.type === 'card' && (
+            isSolo ||
+            (viewerUserId && pm.ownerUserId === viewerUserId) ||
+            exp.payerId === activeMemberId
+          );
           // 旅伴模式下若不是自己刷的信用卡（或該卡片由資料庫 RLS 隱藏），統一顯示「信用卡」保護隱私
-          if (!isSolo && (!pm || (pm.type === 'card' && exp.payerId !== activeMemberId))) {
+          if (!isSolo && (!pm || (pm.type === 'card' && !isMyCard))) {
             pmLabel = '信用卡';
           }
 

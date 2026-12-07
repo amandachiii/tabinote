@@ -27,7 +27,9 @@
     var allMemberIds = state.members.map(function (m) { return m.id; });
     var activeMemberId = ctx.activeMemberId || allMemberIds[0] || '';
 
-    // 計算各張信用卡目前（扣除正在編輯此筆）已使用的回饋額度（僅限刷卡人本人）
+    // 計算各張信用卡目前（扣除正在編輯此筆）已使用的回饋額度（僅限本人）
+    var authUser = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
+    var viewerUserId = authUser ? authUser.id : null;
     var otherExpenses = existing
       ? state.expenses.filter(function (e) { return e.id !== existing.id; })
       : state.expenses;
@@ -36,7 +38,7 @@
       state.paymentMethods,
       homeCur,
       currencies,
-      { viewerMemberId: isSolo ? null : activeMemberId }
+      { viewerMemberId: isSolo ? null : activeMemberId, viewerUserId: viewerUserId }
     );
     var usedRewardByCard = {};
     var usedRuleRewardByCard = {};
@@ -53,8 +55,10 @@
       return state.paymentMethods.filter(function (pm) {
         if (pm.type !== 'card') return true;
         if (isSolo) return true;
-        // 顯示此付款人名下的信用卡（或未綁定持卡人的舊卡，或編輯既有紀錄時原本選的那張卡）
+        // 編輯既有紀錄時保留原本選的那張卡
         if (existing && pm.id === existing.paymentMethodId && payerId === existing.payerId) return true;
+        // 已登入 Google 且目前付款人為本人：一律顯示綁定於自己帳號的所有信用卡
+        if (viewerUserId && payerId === activeMemberId && pm.ownerUserId === viewerUserId) return true;
         return !pm.ownerId || pm.ownerId === payerId;
       });
     }

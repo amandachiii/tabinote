@@ -636,6 +636,91 @@
     });
   }
 
+  function userCardToRow(card, userId, idx) {
+    return {
+      user_id: userId,
+      id: card.accountCardId || card.id || ('uc_' + Date.now().toString(36) + '_' + idx),
+      name: (card.name || '').trim() || ('信用卡 ' + (idx + 1)),
+      color: card.color || '#5C7C6B',
+      domestic_rate: Number(card.domesticRate || 0),
+      overseas_rate: Number(card.overseasRate || 0),
+      fx_fee_rate: Number(card.fxFeeRate !== undefined ? card.fxFeeRate : 1.5),
+      reward_cap: card.rewardCap !== null && card.rewardCap !== '' && card.rewardCap !== undefined
+        ? Number(card.rewardCap)
+        : null,
+      bonus_rules: Array.isArray(card.bonusRules) ? card.bonusRules : [],
+      sort_order: typeof idx === 'number' ? idx : 0,
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  function rowToUserCard(row) {
+    return {
+      id: row.id,
+      accountCardId: row.id,
+      type: 'card',
+      name: row.name,
+      color: row.color || '#5C7C6B',
+      ownerUserId: row.user_id || null,
+      domesticRate: Number(row.domestic_rate || 0),
+      overseasRate: Number(row.overseas_rate || 0),
+      fxFeeRate: Number(row.fx_fee_rate !== undefined ? row.fx_fee_rate : 1.5),
+      rewardCap: row.reward_cap !== null && row.reward_cap !== undefined ? Number(row.reward_cap) : null,
+      bonusRules: Array.isArray(row.bonus_rules) ? row.bonus_rules : [],
+      updatedAt: row.updated_at || null
+    };
+  }
+
+  function listMyAccountCards(url, anonKey) {
+    return requireSession(url, anonKey).then(function (info) {
+      var client = getAuthClient(url, anonKey);
+      return client
+        .from('user_cards')
+        .select('*')
+        .eq('user_id', info.user.id)
+        .order('sort_order', { ascending: true })
+        .then(function (res) {
+          if (res.error) throw new Error(res.error.message);
+          return (res.data || []).map(rowToUserCard);
+        });
+    });
+  }
+
+  function syncMyAccountCards(url, anonKey, cards) {
+    return requireSession(url, anonKey).then(function (info) {
+      var userId = info.user.id;
+      var client = getAuthClient(url, anonKey);
+      var rows = (cards || [])
+        .filter(function (c) { return c && c.type === 'card'; })
+        .map(function (c, i) { return userCardToRow(c, userId, i); });
+
+      return client
+        .from('user_cards')
+        .select('id')
+        .eq('user_id', userId)
+        .then(function (existingRes) {
+          if (existingRes.error) throw new Error(existingRes.error.message);
+          var keepIds = {};
+          rows.forEach(function (r) { keepIds[r.id] = true; });
+          var deleteIds = (existingRes.data || [])
+            .map(function (r) { return r.id; })
+            .filter(function (id) { return !keepIds[id]; });
+
+          var ops = [];
+          if (rows.length > 0) {
+            ops.push(client.from('user_cards').upsert(rows, { onConflict: 'user_id,id' }));
+          }
+          if (deleteIds.length > 0) {
+            ops.push(client.from('user_cards').delete().eq('user_id', userId).in('id', deleteIds));
+          }
+          return Promise.all(ops).then(function (resArr) {
+            resArr.forEach(function (r) { if (r.error) throw new Error(r.error.message); });
+            return rows.map(rowToUserCard);
+          });
+        });
+    });
+  }
+
   function removeCloudTrip(url, anonKey, tripId) {
     return requireSession(url, anonKey).then(function (info) {
       var client = getAuthClient(url, anonKey);
@@ -780,6 +865,8 @@
     deleteExpense: deleteExpense,
     setSettledTransfer: setSettledTransfer,
     updateMyTripMember: updateMyTripMember,
+    listMyAccountCards: listMyAccountCards,
+    syncMyAccountCards: syncMyAccountCards,
     removeCloudTrip: removeCloudTrip,
     notifyTripUpdated: notifyTripUpdated,
     subscribeTripChanges: subscribeTripChanges

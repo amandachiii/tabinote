@@ -17,13 +17,14 @@
     var homeCur = state.trip.homeCurrency || 'TWD';
     var currencies = state.trip.currencies || {};
 
-    // 僅顯示並統計目前操作身分（刷卡人本人）的信用卡與回饋
+    // 僅顯示並統計目前登入帳號／操作身分（刷卡人本人）的信用卡與回饋
+    var authUser = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
     var summary = TabiNote.rewards.calculateCardSummaries(
       state.expenses,
       state.paymentMethods,
       homeCur,
       currencies,
-      { viewerMemberId: isSolo ? null : activeMemberId }
+      { viewerMemberId: isSolo ? null : activeMemberId, viewerUserId: authUser ? authUser.id : null }
     );
 
     var fmt = function (v, opts) {
