@@ -50,7 +50,7 @@
             '<span class="legend-swatch" style="background:' + esc(it.color) + ';"></span>' +
             '<div>' +
               '<div style="font-size:0.88rem;font-weight:600;">' + esc(it.label) + '</div>' +
-              '<div style="font-size:0.74rem;color:var(--text-muted);">' + it.count + ' 筆消費 · ' + (isSel ? '已展開明細' : '點選展開') + '</div>' +
+              '<div style="font-size:0.74rem;color:var(--text-muted);">' + it.count + ' 筆' + (isSel ? ' · 已展開' : '') + '</div>' +
             '</div>' +
           '</div>' +
           '<div class="legend-right">' +
@@ -71,7 +71,7 @@
           '<div class="donut-center">' +
             '<div class="donut-center-label" data-center-label>總支出</div>' +
             '<div class="donut-center-value num" data-center-value>' + esc(opts.totalFormatted) + '</div>' +
-            '<div class="donut-center-sub" data-center-sub>點選類別展開明細</div>' +
+            '<div class="donut-center-sub" data-center-sub>點選展開明細</div>' +
           '</div>' +
         '</div>' +
         '<div class="legend-list">' + legendHtml + '</div>' +
@@ -91,7 +91,7 @@
       if (!catId || !itemById[catId]) {
         centerLabel.textContent = '總支出';
         centerValue.textContent = opts.totalFormatted;
-        centerSub.textContent = '點選類別展開明細';
+        centerSub.textContent = '點選展開明細';
         segs.forEach(function (s) { s.style.opacity = '1'; s.setAttribute('stroke-width', String(strokeWidth)); });
         rows.forEach(function (r) { r.classList.remove('highlighted'); });
         return;

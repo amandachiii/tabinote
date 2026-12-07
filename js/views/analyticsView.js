@@ -105,10 +105,9 @@
       container.innerHTML =
         '<div class="empty-state view-enter">' +
           '<div class="empty-icon">' + ui.icon('pie', 26) + '</div>' +
-          '<h2 style="font-size:1.05rem;">尚未有足夠的記帳資料繪製圖表</h2>' +
-          '<p class="text-muted" style="font-size:0.88rem;">新增幾筆消費或載入範例旅程，即可檢視消費類別圓餅圖、每日花費與付款方式佔比。</p>' +
+          '<h2 style="font-size:1.05rem;">尚無消費資料</h2>' +
           '<div class="empty-actions">' +
-            '<button type="button" class="btn btn-primary" data-action="open-add">' + ui.icon('plus', 16) + ' 記一筆消費</button>' +
+            '<button type="button" class="btn btn-primary" data-action="open-add">' + ui.icon('plus', 16) + ' 記一筆</button>' +
             '<button type="button" class="btn btn-soft" data-action="load-sample">' + ui.icon('sparkles', 16) + ' 東京旅伴範例</button>' +
             '<button type="button" class="btn btn-secondary" data-action="load-solo-sample">' + ui.icon('sparkles', 16) + ' 京都獨旅範例</button>' +
           '</div>' +
@@ -167,7 +166,7 @@
       '<section class="card card-compact date-filter-bar">' +
         '<div class="date-filter-top">' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<strong style="font-size:0.9rem;">統計日期範圍</strong>' +
+            '<strong style="font-size:0.9rem;">日期範圍</strong>' +
             '<span class="badge badge-accent num">' + esc(rangeLabel) + ' · ' + filteredExpenses.length + ' 筆</span>' +
           '</div>' +
           '<div class="date-mode-pills">' +
@@ -354,7 +353,7 @@
           '<div class="drilldown-header">' +
             '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
               '<span class="legend-swatch" style="background:' + esc(selectedCatMeta.color) + ';"></span>' +
-              '<strong style="font-size:0.92rem;">' + esc(selectedCatMeta.label) + ' 消費明細（共 ' + catExpenses.length + ' 筆）</strong>' +
+              '<strong style="font-size:0.92rem;">' + esc(selectedCatMeta.label) + '（' + catExpenses.length + ' 筆）</strong>' +
               '<span class="badge badge-neutral num">小計 ' + esc(cur.formatMoney(catSumHome, homeCur, currencies)) + '</span>' +
             '</div>' +
             '<button type="button" class="btn btn-ghost btn-sm" id="collapse-drilldown-btn">收合明細</button>' +
@@ -385,15 +384,14 @@
           '<div class="kpi-card">' +
             '<span class="kpi-label">平均每日花費</span>' +
             '<span class="kpi-value num">' + esc(cur.formatMoney(Math.round(catStats.grandTotal / Math.max(1, dailyItems.length)), homeCur, currencies)) + '</span>' +
-            '<span class="kpi-sub">共 ' + dailyItems.length + ' 天有消費紀錄</span>' +
+            '<span class="kpi-sub">共 ' + dailyItems.length + ' 天</span>' +
           '</div>' +
         '</section>' +
 
         '<section class="card">' +
           '<div class="card-header">' +
             '<div>' +
-              '<h2 class="card-title">' + ui.icon('pie', 18) + ' 消費類別圓餅圖</h2>' +
-              '<p class="card-subtitle">點選圓餅區塊或右側類別，即可展開該類別的每筆詳細消費金額</p>' +
+              '<h2 class="card-title">' + ui.icon('pie', 18) + ' 消費類別</h2>' +
             '</div>' +
           '</div>' +
           '<div id="analytics-donut-host"></div>' +
@@ -404,8 +402,7 @@
           '<section class="card">' +
             '<div class="card-header">' +
               '<div>' +
-                '<h2 class="card-title">每日消費趨勢</h2>' +
-                '<p class="card-subtitle">陶土色標示區間內花費最高的一天</p>' +
+                '<h2 class="card-title">每日消費</h2>' +
               '</div>' +
             '</div>' +
             '<div id="analytics-daily-host"></div>' +
@@ -414,8 +411,7 @@
           '<section class="card">' +
             '<div class="card-header">' +
               '<div>' +
-                '<h2 class="card-title">付款方式佔比</h2>' +
-                '<p class="card-subtitle">現金、行動支付與各張信用卡刷卡比例</p>' +
+                '<h2 class="card-title">付款方式</h2>' +
               '</div>' +
             '</div>' +
             '<div>' + pmHtml + '</div>' +
@@ -426,8 +422,7 @@
           ? '<section class="card">' +
               '<div class="card-header">' +
                 '<div>' +
-                  '<h2 class="card-title">旅伴墊付 vs. 實際花費對比</h2>' +
-                  '<p class="card-subtitle">主題色條為實際墊付總額，陶土條為個人應負擔花費</p>' +
+                  '<h2 class="card-title">墊付 vs. 實際花費</h2>' +
                 '</div>' +
               '</div>' +
               '<div id="analytics-member-host"></div>' +

@@ -31,13 +31,10 @@
     };
 
     var privacyBannerHtml = !isSolo
-      ? '<section class="status-banner" style="padding:12px 16px;">' +
+      ? '<section class="status-banner" style="padding:10px 14px;">' +
           '<div style="display:flex;align-items:center;gap:10px;">' +
             ui.avatarHtml(activeMember) +
-            '<div>' +
-              '<div style="font-weight:700;font-size:0.9rem;">個人專屬回饋視角：目前僅顯示【' + esc(viewerName) + '】本人的信用卡</div>' +
-              '<div class="text-muted" style="font-size:0.78rem;">信用卡回饋歸刷卡人獨享，其他旅伴檢視時不會看到你的回饋，也不會折抵或平分至結算帳目。</div>' +
-            '</div>' +
+            '<div style="font-weight:700;font-size:0.88rem;">' + esc(viewerName) + ' 的信用卡回饋 · 僅本人可見</div>' +
           '</div>' +
         '</section>'
       : '';
@@ -47,24 +44,24 @@
         '<div class="kpi-card">' +
           '<span class="kpi-label">' + (isSolo ? '信用卡總刷卡額' : '我的刷卡總額') + '</span>' +
           '<span class="kpi-value num">' + esc(fmt(summary.totals.totalSpendHome)) + '</span>' +
-          '<span class="kpi-sub">共 ' + summary.cards.length + ' 張' + (isSolo ? '已設定' : '我的') + '信用卡</span>' +
+          '<span class="kpi-sub">共 ' + summary.cards.length + ' 張卡</span>' +
         '</div>' +
         '<div class="kpi-card">' +
-          '<span class="kpi-label">預估獲得回饋</span>' +
+          '<span class="kpi-label">預估回饋</span>' +
           '<span class="kpi-value num text-positive">' + esc(fmt(summary.totals.totalActualReward, { showSign: true })) + '</span>' +
-          '<span class="kpi-sub">已自動扣除超額封頂部分</span>' +
+          '<span class="kpi-sub">含上限計算</span>' +
         '</div>' +
         '<div class="kpi-card">' +
-          '<span class="kpi-label">海外交易手續費</span>' +
+          '<span class="kpi-label">海外手續費</span>' +
           '<span class="kpi-value num text-danger">-' + esc(fmt(summary.totals.totalFxFee)) + '</span>' +
-          '<span class="kpi-sub">依各卡海外費率自動試算</span>' +
+          '<span class="kpi-sub">依各卡費率計算</span>' +
         '</div>' +
         '<div class="kpi-card">' +
           '<span class="kpi-label">實際淨回饋</span>' +
           '<span class="kpi-value num ' + (summary.totals.totalNetReward >= 0 ? 'text-positive' : 'text-danger') + '">' +
             esc(fmt(summary.totals.totalNetReward, { showSign: true })) +
           '</span>' +
-          '<span class="kpi-sub">' + (isSolo ? '扣除海外手續費後實賺' : '僅刷卡人可見 · 不影響分帳') + '</span>' +
+          '<span class="kpi-sub">' + (isSolo ? '回饋減手續費' : '僅本人可見') + '</span>' +
         '</div>' +
       '</section>';
 
@@ -75,13 +72,8 @@
           kpiHtml +
           '<div class="empty-state">' +
             '<div class="empty-icon">' + ui.icon('card', 26) + '</div>' +
-            '<h2 style="font-size:1.05rem;">' + (isSolo ? '尚未新增任何信用卡' : ('【' + esc(viewerName) + '】尚未設定自己的信用卡')) + '</h2>' +
-            '<p class="text-muted" style="font-size:0.88rem;max-width:440px;">' +
-              (isSolo
-                ? '新增常用旅遊信用卡後，即可自動追蹤海外手續費、指定類別加碼與回饋上限進度。'
-                : '你可以新增屬於自己的信用卡，系統只會在你以【' + esc(viewerName) + '】身分檢視時顯示回饋與上限進度，不與旅伴共享。') +
-            '</p>' +
-            '<button type="button" class="btn btn-primary" data-action="open-card-settings">前往新增信用卡</button>' +
+            '<h2 style="font-size:1.05rem;">' + (isSolo ? '尚未新增信用卡' : (esc(viewerName) + ' 尚未設定信用卡')) + '</h2>' +
+            '<button type="button" class="btn btn-primary" data-action="open-card-settings">新增信用卡</button>' +
           '</div>' +
         '</div>';
       container.querySelector('[data-action="open-card-settings"]').addEventListener('click', function () {
@@ -117,7 +109,7 @@
             '</div>' +
             '<div class="progress-track"><div class="progress-fill ' + barClass + '" style="width:' + item.capPercent + '%;"></div></div>' +
             (item.cappedOutAmount > 0
-              ? '<div class="text-danger" style="font-size:0.76rem;">※ 本趟已有 ' + esc(fmt(item.cappedOutAmount)) + ' 因超過上限未計入回饋</div>'
+              ? '<div class="text-danger" style="font-size:0.76rem;">超額 ' + esc(fmt(item.cappedOutAmount)) + ' 未計入</div>'
               : '') +
           '</div>';
       }
@@ -184,7 +176,7 @@
         privacyBannerHtml +
         kpiHtml +
         '<div style="display:flex;justify-content:flex-end;">' +
-          '<button type="button" class="btn btn-soft btn-sm" data-action="open-card-settings">' + ui.icon('settings', 15) + ' 管理我的信用卡與加碼規則</button>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-action="open-card-settings">' + ui.icon('settings', 15) + ' 管理信用卡</button>' +
         '</div>' +
         cardsHtml +
       '</div>';

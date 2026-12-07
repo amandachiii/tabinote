@@ -35,7 +35,7 @@
           '<div class="text-muted" style="font-size:0.8rem;margin-top:2px;">旅遊日期：' + esc(state.trip.startDate) + ' ~ ' + esc(state.trip.endDate) + ' · 結算本幣：' + esc(homeCur) + '</div>' +
         '</div>' +
         '<button type="button" class="btn btn-primary btn-sm" id="copy-settlement-btn">' +
-          ui.icon('copy', 15) + ' 一鍵複製 LINE 結算明細' +
+          ui.icon('copy', 15) + ' 複製結算明細' +
         '</button>' +
       '</section>';
 
@@ -43,7 +43,7 @@
     if (transfers.length === 0) {
       transferHtml =
         '<div style="padding:22px 10px;text-align:center;color:var(--text-secondary);">' +
-          '目前所有旅伴收支皆已平衡，不需要轉帳！' +
+          '收支已平衡，無需轉帳' +
         '</div>';
     } else {
       transferHtml =
@@ -100,8 +100,8 @@
         '<section class="card">' +
           '<div class="card-header">' +
             '<div>' +
-              '<h2 class="card-title">' + ui.icon('scale', 18) + ' 最簡轉帳建議</h2>' +
-              '<p class="card-subtitle">已自動簡化債權債務，僅需 ' + transfers.length + ' 筆轉帳即可全部結清（已完成 ' + settledCount + '/' + transfers.length + '）</p>' +
+              '<h2 class="card-title">' + ui.icon('scale', 18) + ' 轉帳建議</h2>' +
+              '<p class="card-subtitle">共 ' + transfers.length + ' 筆（已完成 ' + settledCount + '/' + transfers.length + '）</p>' +
             '</div>' +
           '</div>' +
           transferHtml +
@@ -109,8 +109,7 @@
         '<section class="card">' +
           '<div class="card-header">' +
             '<div>' +
-              '<h2 class="card-title">旅伴個人收支總表</h2>' +
-              '<p class="card-subtitle">所有多幣別消費已依當下鎖定匯率換算為 ' + esc(homeCur) + '</p>' +
+              '<h2 class="card-title">個人收支</h2>' +
             '</div>' +
           '</div>' +
           '<div>' + balanceRows + '</div>' +

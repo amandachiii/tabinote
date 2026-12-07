@@ -49,7 +49,7 @@
 
       panel.innerHTML =
         '<div class="modal-header">' +
-          '<h2 class="modal-title" id="settings-modal-title">旅程與系統設定</h2>' +
+          '<h2 class="modal-title" id="settings-modal-title">設定</h2>' +
           '<button type="button" class="icon-btn" data-close-settings aria-label="關閉">' + ui.icon('close', 18) + '</button>' +
         '</div>' +
         '<div class="settings-tabs settings-tabs-pinned">' + tabButtons + '</div>' +
@@ -81,10 +81,7 @@
       }).join('');
 
       var membersBlock = isSolo
-        ? '<div class="sub-card">' +
-            '<strong style="font-size:0.9rem;">獨旅記帳模式已啟用</strong>' +
-            '<p class="text-muted" style="font-size:0.82rem;">已自動隱藏「旅伴結算」分頁、分帳選項與付款人欄位，讓你單手 3 秒快速記帳並專注追蹤花費圓餅圖與信用卡回饋。隨時可切回旅伴分帳模式。</p>' +
-          '</div>'
+        ? ''
         : '<div class="sub-card">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;">' +
               '<strong style="font-size:0.9rem;">旅伴名單（' + state.members.length + ' 人）</strong>' +
@@ -113,8 +110,8 @@
         '<div class="form-group">' +
           '<span class="form-label">記帳模式</span>' +
           '<div class="segmented" style="grid-template-columns:1fr 1fr;">' +
-            '<button type="button" class="seg-btn' + (!isSolo ? ' active' : '') + '" data-trip-mode="group">旅伴分帳模式（多人）</button>' +
-            '<button type="button" class="seg-btn' + (isSolo ? ' active' : '') + '" data-trip-mode="solo">獨旅記帳模式（個人）</button>' +
+            '<button type="button" class="seg-btn' + (!isSolo ? ' active' : '') + '" data-trip-mode="group">旅伴分帳</button>' +
+            '<button type="button" class="seg-btn' + (isSolo ? ' active' : '') + '" data-trip-mode="solo">獨旅記帳</button>' +
           '</div>' +
         '</div>' +
         '<div class="form-group">' +
@@ -122,7 +119,7 @@
           '<input type="text" class="input" id="set-trip-name" value="' + esc(state.trip.name) + '" />' +
         '</div>' +
         '<div class="form-group">' +
-          '<span class="form-label">旅程介面重點色（日系灰調色盤・點選即時預覽）</span>' +
+          '<span class="form-label">主題色</span>' +
           '<div class="theme-swatch-grid">' + themeGridHtml + '</div>' +
         '</div>' +
         '<div class="form-row">' +
@@ -131,17 +128,17 @@
             '<input type="date" class="input num" id="set-start-date" value="' + esc(state.trip.startDate) + '" />' +
           '</div>' +
           '<div class="form-group">' +
-            '<label class="form-label" for="set-end-date">結束日期' + (isSolo ? '' : '（結算基準）') + '</label>' +
+            '<label class="form-label" for="set-end-date">結束日期</label>' +
             '<input type="date" class="input num" id="set-end-date" value="' + esc(state.trip.endDate) + '" />' +
           '</div>' +
         '</div>' +
         membersBlock +
         '<div class="sub-card">' +
-          '<strong style="font-size:0.88rem;">範例資料與快速建立</strong>' +
+          '<strong style="font-size:0.88rem;">範例與重置</strong>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn btn-soft btn-sm" id="settings-load-sample">' + ui.icon('sparkles', 14) + ' 東京 5 日旅伴範例</button>' +
-            '<button type="button" class="btn btn-soft btn-sm" id="settings-load-solo-sample">' + ui.icon('sparkles', 14) + ' 京都 4 日獨旅範例</button>' +
-            '<button type="button" class="btn btn-danger-soft btn-sm" id="settings-reset-empty">清空建立新旅程</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" id="settings-load-sample">' + ui.icon('sparkles', 14) + ' 東京旅伴範例</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" id="settings-load-solo-sample">' + ui.icon('sparkles', 14) + ' 京都獨旅範例</button>' +
+            '<button type="button" class="btn btn-danger-soft btn-sm" id="settings-reset-empty">建立空白旅程</button>' +
           '</div>' +
         '</div>'
       );
@@ -152,7 +149,7 @@
     var rateStatusIsError = false;
 
     function formatUpdatedTime(iso) {
-      if (!iso) return '尚未抓取即時匯率（目前為參考值）';
+      if (!iso) return '目前為預設匯率';
       try {
         var d = new Date(iso);
         if (isNaN(d.getTime())) return '已更新即時匯率';
@@ -209,23 +206,23 @@
         '<div class="share-box">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
             '<div>' +
-              '<strong style="font-size:0.92rem;">旅遊即時匯率同步</strong>' +
+              '<strong style="font-size:0.92rem;">即時匯率</strong>' +
               '<div class="text-muted num" style="font-size:0.76rem;margin-top:2px;">' + esc(formatUpdatedTime(state.trip.ratesUpdatedAt)) + '</div>' +
             '</div>' +
-            '<button type="button" class="btn btn-primary btn-sm" id="fetch-live-rates-btn">' + ui.icon('refresh', 14) + ' 抓取最新即時匯率</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="fetch-live-rates-btn">' + ui.icon('refresh', 14) + ' 更新即時匯率</button>' +
           '</div>' +
           '<label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">' +
             '<input type="checkbox" id="keep-cash-rate-chk"' + (keepLockedCashRate ? ' checked' : '') + ' />' +
-            '<span>保留已鎖定的「現金匯率」（勾選後僅更新刷卡即時匯率）</span>' +
+            '<span>保留現金匯率（僅更新刷卡匯率）</span>' +
           '</label>' +
           (rateStatusText ? '<div class="' + (rateStatusIsError ? 'text-danger' : 'text-positive') + '" style="font-size:0.8rem;font-weight:600;">' + esc(rateStatusText) + '</div>' : '') +
         '</div>' +
         '<div class="form-group">' +
-          '<label class="form-label" for="set-home-cur">結算本幣（所有圖表與結算將換算為此幣別）</label>' +
+          '<label class="form-label" for="set-home-cur">結算本幣</label>' +
           '<select class="select" id="set-home-cur">' + homeOpts + '</select>' +
         '</div>' +
         '<div class="sub-card">' +
-          '<div style="font-size:0.82rem;color:var(--text-secondary);">設定 1 單位外幣等於多少 <strong>' + esc(homeCur) + '</strong>。記帳選「現金」套用現金匯率，選「信用卡 / 行動支付」套用刷卡即時匯率；單筆消費內亦可再點即時刷新。</div>' +
+          '<div style="font-size:0.82rem;color:var(--text-secondary);">1 單位外幣換算為 <strong>' + esc(homeCur) + '</strong></div>' +
           '<div>' + rowsHtml + '</div>' +
           addCurrencyHtml +
         '</div>'
@@ -295,31 +292,31 @@
                 '<input type="number" step="0.1" min="0" class="input num" data-card-field="fxFeeRate" data-pm-idx="' + pmIdx + '" value="' + esc(card.fxFeeRate) + '" />' +
               '</div>' +
               '<div class="form-group">' +
-                '<label class="form-label">回饋上限 (' + esc(state.trip.homeCurrency) + '，留空=無上限)</label>' +
+                '<label class="form-label">回饋上限 (' + esc(state.trip.homeCurrency) + ')</label>' +
                 '<input type="number" step="1" min="0" class="input num" placeholder="無上限" data-card-field="rewardCap" data-pm-idx="' + pmIdx + '" value="' + esc(card.rewardCap !== null && card.rewardCap !== undefined ? card.rewardCap : '') + '" />' +
               '</div>' +
             '</div>' +
             '<div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border-strong);">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;">' +
-                '<span style="font-size:0.8rem;font-weight:600;color:var(--text-secondary);">指定通路／幣別加碼規則（額外 +%）</span>' +
+                '<span style="font-size:0.8rem;font-weight:600;color:var(--text-secondary);">加碼規則</span>' +
                 '<button type="button" class="btn btn-soft btn-sm" data-add-rule="' + pmIdx + '">' + ui.icon('plus', 13) + ' 新增加碼</button>' +
               '</div>' +
-              (rulesHtml || '<span class="text-soft" style="font-size:0.78rem;">尚未設定加碼規則</span>') +
+              (rulesHtml || '<span class="text-soft" style="font-size:0.78rem;">尚未設定加碼</span>') +
             '</div>' +
           '</div>'
         );
       }).join('');
 
       var headerTip = isSolo
-        ? '系統內建「現金」與「行動支付」，下方可自由管理你的旅遊信用卡回饋規則。'
-        : '目前僅顯示並管理【' + viewerName + '】本人的信用卡，回饋與上限僅自己可見、不與旅伴平分。';
+        ? '管理信用卡回饋規則'
+        : '僅顯示【' + viewerName + '】本人的信用卡';
 
       return (
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
           '<span class="text-muted" style="font-size:0.84rem;">' + esc(headerTip) + '</span>' +
-          '<button type="button" class="btn btn-primary btn-sm" id="add-card-btn">' + ui.icon('plus', 14) + ' 新增我的信用卡</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="add-card-btn">' + ui.icon('plus', 14) + ' 新增信用卡</button>' +
         '</div>' +
-        (cardBlocks || '<div class="sub-card text-muted" style="text-align:center;">尚無屬於你的信用卡，點擊上方按鈕新增。</div>')
+        (cardBlocks || '<div class="sub-card text-muted" style="text-align:center;">尚無信用卡</div>')
       );
     }
 
@@ -337,21 +334,19 @@
               '<div style="display:flex;align-items:center;gap:10px;">' +
                 ui.authAvatarHtml(authUser, 36) +
                 '<div>' +
-                  '<div style="font-weight:700;font-size:0.94rem;">' + esc(authUser.name) + ' <span class="badge badge-accent" style="margin-left:4px;">Google 已登入</span></div>' +
+                  '<div style="font-weight:700;font-size:0.94rem;">' + esc(authUser.name) + ' <span class="badge badge-accent" style="margin-left:4px;">已登入</span></div>' +
                   '<div class="text-soft" style="font-size:0.78rem;">' + esc(authUser.email) + '</div>' +
                 '</div>' +
               '</div>' +
-              '<button type="button" class="btn btn-secondary btn-sm" id="google-logout-btn">登出帳號</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" id="google-logout-btn">登出</button>' +
             '</div>' +
-            '<div class="text-muted" style="font-size:0.78rem;">已啟用最高安全等級（Auth + 資料庫 RLS 隔離）：只有你與受邀登入的旅伴能存取雲端旅程，你的信用卡回饋更受資料庫層保護，旅伴完全無法讀取。</div>' +
           '</div>'
         : '<div class="share-box">' +
-            '<div style="display:flex;align-items:center;gap:8px;font-weight:700;">' +
-              ui.icon('google', 18) + '<span>使用 Google 帳號登入以啟用雲端同步</span>' +
-            '</div>' +
-            '<p class="text-muted" style="font-size:0.82rem;">登入後即可將旅程加密同步至雲端、跨手機自動載入你所有的旅程，並以資料庫層級隔離保護你的信用卡回饋不外流。未登入時仍可在本機離線模式試用。</p>' +
-            '<div>' +
-              '<button type="button" class="btn btn-google" id="google-login-btn">' + ui.icon('google', 17) + ' 使用 Google 帳號登入</button>' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;">' +
+                ui.icon('google', 18) + '<span>登入 Google 啟用雲端同步</span>' +
+              '</div>' +
+              '<button type="button" class="btn btn-google btn-sm" id="google-login-btn">' + ui.icon('google', 16) + ' Google 登入</button>' +
             '</div>' +
           '</div>';
 
@@ -360,18 +355,18 @@
         statusBlock = isCloud
           ? '<div class="share-box">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-                '<span style="display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--accent);"><span class="sync-dot online"></span> 雲端多人即時同步中</span>' +
+                '<span style="display:inline-flex;align-items:center;gap:7px;font-weight:700;color:var(--accent);"><span class="sync-dot online"></span> 雲端同步中</span>' +
                 '<button type="button" class="btn btn-danger-soft btn-sm" id="cloud-disconnect-btn">轉回本機副本</button>' +
               '</div>' +
               '<div>' +
-                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">旅程邀請碼（旅伴登入 Google 後輸入即可加入）</div>' +
+                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">旅程邀請碼</div>' +
                 '<div style="display:flex;gap:8px;align-items:center;">' +
                   '<div class="code-pill" style="flex:1;">' + esc(shareCode) + '</div>' +
                   '<button type="button" class="btn btn-secondary btn-sm" id="copy-share-code-btn">' + ui.icon('copy', 14) + ' 複製邀請碼</button>' +
                 '</div>' +
               '</div>' +
               '<div>' +
-                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">專屬分享連結（貼到私密 LINE 群組，旅伴點開登入 Google 即可共同記帳）</div>' +
+                '<div class="text-muted" style="font-size:0.78rem;margin-bottom:4px;">分享連結</div>' +
                 '<div style="display:flex;gap:8px;align-items:center;">' +
                   '<div class="code-pill" style="flex:1;">' + esc(shareUrl) + '</div>' +
                   '<button type="button" class="btn btn-primary btn-sm" id="copy-share-url-btn">' + ui.icon('copy', 14) + ' 複製連結</button>' +
@@ -379,20 +374,19 @@
               '</div>' +
             '</div>'
           : '<div class="sub-card">' +
-              '<div style="display:flex;align-items:center;gap:8px;font-weight:700;">' +
-                '<span class="sync-dot"></span> 此旅程目前僅存在本機' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<span style="display:inline-flex;align-items:center;gap:8px;font-weight:700;"><span class="sync-dot"></span> 本機旅程</span>' +
+                '<button type="button" class="btn btn-primary btn-sm" id="cloud-upload-btn">' + ui.icon('cloud', 15) + ' 上傳至雲端</button>' +
               '</div>' +
-              '<p class="text-muted" style="font-size:0.82rem;">按下方按鈕即可將目前這趟旅程同步上傳到你的雲端帳號，產生專屬邀請碼給旅伴加入。</p>' +
-              '<div><button type="button" class="btn btn-primary btn-sm" id="cloud-upload-btn">' + ui.icon('cloud', 15) + ' 將目前旅程上傳至雲端並產生邀請碼</button></div>' +
             '</div>';
       }
 
       var joinBlock = authUser
         ? '<div class="sub-card">' +
-            '<strong style="font-size:0.9rem;">加入旅伴的雲端旅程</strong>' +
+            '<strong style="font-size:0.9rem;">加入旅程</strong>' +
             '<div style="display:flex;gap:8px;">' +
-              '<input type="text" class="input" id="join-trip-code" placeholder="輸入邀請碼（例如：tabi-7k4m9x2p8q）" />' +
-              '<button type="button" class="btn btn-secondary" id="join-trip-btn">加入旅程</button>' +
+              '<input type="text" class="input" id="join-trip-code" placeholder="輸入邀請碼" />' +
+              '<button type="button" class="btn btn-secondary" id="join-trip-btn">加入</button>' +
             '</div>' +
           '</div>'
         : '';
@@ -403,36 +397,36 @@
         joinBlock +
         '<div class="sub-card">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-            '<strong style="font-size:0.9rem;">AI 收據明細照片自動翻譯（Google Gemini）</strong>' +
+            '<strong style="font-size:0.9rem;">AI 收據翻譯（Gemini）</strong>' +
             '<span class="badge ' + (geminiCfg.isConfigured ? 'badge-accent' : 'badge-neutral') + '">' +
-              (geminiCfg.isConfigured ? '已啟用自動翻中文' : '尚未設定') +
+              (geminiCfg.isConfigured ? '已啟用' : '未設定') +
             '</span>' +
           '</div>' +
-          '<p class="text-muted" style="font-size:0.8rem;">上傳外語收據照片時自動辨識品項並翻譯成繁體中文明細（支援日／韓／英／泰等多國收據）。可至 <strong>aistudio.google.com/apikey</strong> 免費申請金鑰，僅儲存於本裝置瀏覽器。</p>' +
+          '<p class="text-muted" style="font-size:0.78rem;">至 <strong>aistudio.google.com/apikey</strong> 取得金鑰，僅存於本機。</p>' +
           '<div class="form-group">' +
             '<label class="form-label" for="gemini-key-input">Gemini API Key</label>' +
             '<input type="password" class="input" id="gemini-key-input" placeholder="AIzaSy..." value="' + esc(geminiCfg.apiKey) + '" />' +
           '</div>' +
           '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-            '<button type="button" class="btn btn-primary btn-sm" id="gemini-save-btn">儲存並測試金鑰</button>' +
-            (geminiCfg.isConfigured ? '<button type="button" class="btn btn-ghost btn-sm" id="gemini-clear-btn">清除金鑰</button>' : '') +
+            '<button type="button" class="btn btn-primary btn-sm" id="gemini-save-btn">儲存並測試</button>' +
+            (geminiCfg.isConfigured ? '<button type="button" class="btn btn-ghost btn-sm" id="gemini-clear-btn">清除</button>' : '') +
             '<span id="gemini-status-msg" class="text-muted" style="font-size:0.8rem;"></span>' +
           '</div>' +
         '</div>' +
         '<details class="advanced-details">' +
-          '<summary>進階：Supabase 連線設定（' + (cfg.isConfigured ? '已連線專案' : '尚未設定') + '）</summary>' +
+          '<summary>進階：Supabase 設定</summary>' +
           '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px;">' +
             '<div class="form-group">' +
               '<label class="form-label" for="sb-url">Project URL</label>' +
               '<input type="url" class="input" id="sb-url" placeholder="https://xxxxxxxxxxxx.supabase.co" value="' + esc(cfg.url) + '" />' +
             '</div>' +
             '<div class="form-group">' +
-              '<label class="form-label" for="sb-key">Publishable Key / Anon Key（請勿填 service_role）</label>' +
+              '<label class="form-label" for="sb-key">Publishable Key</label>' +
               '<input type="password" class="input" id="sb-key" placeholder="sb_publishable_..." value="' + esc(cfg.anonKey) + '" />' +
             '</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-              '<button type="button" class="btn btn-secondary btn-sm" id="sb-save-test-btn">儲存並測試連線</button>' +
-              (cfg.source === 'browser' ? '<button type="button" class="btn btn-ghost btn-sm" id="sb-clear-btn">還原預設專案</button>' : '') +
+              '<button type="button" class="btn btn-secondary btn-sm" id="sb-save-test-btn">儲存並測試</button>' +
+              (cfg.source === 'browser' ? '<button type="button" class="btn btn-ghost btn-sm" id="sb-clear-btn">還原預設</button>' : '') +
               '<span id="sb-status-msg" class="text-muted" style="font-size:0.8rem;"></span>' +
             '</div>' +
           '</div>' +
@@ -557,7 +551,7 @@
             );
             state.trip.currencies = applied.currencies;
             state.trip.ratesUpdatedAt = res.fetchedAt;
-            rateStatusText = '✓ 已從 ' + res.provider + ' 更新 ' + applied.updatedCount + ' 種外幣即時匯率（記得按右下角「儲存設定」）';
+            rateStatusText = '✓ 已更新 ' + applied.updatedCount + ' 種匯率，請按「儲存設定」';
             rateStatusIsError = false;
             render();
           })

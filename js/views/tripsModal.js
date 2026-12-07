@@ -103,7 +103,7 @@
         ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
               '<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--accent);">' +
-                '<span class="sync-dot online"></span> 雲端同步旅程（手機／電腦自動一致 · ' + cloudEntries.length + ' 趟）' +
+                '<span class="sync-dot online"></span> 雲端旅程 · ' + cloudEntries.length + ' 趟' +
               '</span>' +
               '<button type="button" class="btn btn-ghost btn-sm" id="trips-refresh-cloud-btn"' + (isSyncingList ? ' disabled' : '') + '>' +
                 ui.icon('refresh', 13) + (isSyncingList ? ' 同步中...' : ' 立即同步') +
@@ -111,7 +111,7 @@
             '</div>' +
             (cloudEntries.length > 0
               ? '<div class="trip-list-stack">' + cloudEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>'
-              : '<div class="sub-card text-muted" style="font-size:0.82rem;">此 Google 帳號目前還沒有雲端旅程；建立新旅程時勾選「同步雲端」，或把下方本機旅程上傳即可跨裝置同步。</div>') +
+              : '<div class="sub-card text-muted" style="font-size:0.82rem;">尚無雲端旅程</div>') +
           '</div>'
         : '';
 
@@ -119,7 +119,7 @@
         ? '<div style="display:flex;flex-direction:column;gap:8px;">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
               '<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--text-secondary);">' +
-                '<span class="sync-dot"></span> 僅存此裝置的本機旅程（不同步到其他裝置 · ' + localEntries.length + ' 趟）' +
+                '<span class="sync-dot"></span> 本機旅程 · ' + localEntries.length + ' 趟' +
               '</span>' +
             '</div>' +
             '<div class="trip-list-stack">' + localEntries.map(function (e) { return renderTripCard(e, canDelete); }).join('') + '</div>' +
@@ -129,15 +129,15 @@
       var joinRowHtml = cfg.isConfigured
         ? (currentUser
           ? '<div class="sub-card">' +
-              '<strong style="font-size:0.86rem;">加入朋友分享的雲端旅程</strong>' +
+              '<strong style="font-size:0.86rem;">加入旅程</strong>' +
               '<div style="display:flex;gap:8px;">' +
-                '<input type="text" class="input" id="trips-join-code" placeholder="輸入邀請碼（例如 tabi-xxxxxxxxxx）" />' +
+                '<input type="text" class="input" id="trips-join-code" placeholder="輸入邀請碼" />' +
                 '<button type="button" class="btn btn-secondary" id="trips-join-btn">加入</button>' +
               '</div>' +
             '</div>'
           : '<div class="sub-card">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
-                '<span class="text-muted" style="font-size:0.82rem;">使用 Google 帳號登入後，可自動同步你所有雲端旅程並加入旅伴邀請。</span>' +
+                '<span class="text-muted" style="font-size:0.82rem;">登入 Google 同步雲端旅程</span>' +
                 '<button type="button" class="btn btn-google btn-sm" id="trips-google-login-btn">' + ui.icon('google', 16) + ' 使用 Google 登入</button>' +
               '</div>' +
             '</div>')
@@ -146,20 +146,17 @@
       var shareAppHtml =
         '<div class="sub-card">' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-            '<div>' +
-              '<strong style="font-size:0.86rem;">分享旅帳給親朋好友（讓他們建立自己的旅程）</strong>' +
-              '<div class="text-soft" style="font-size:0.75rem;">親友打開首頁會看到專屬歡迎畫面，可直接登入 Google 並建立自己獨立的旅程，與你的資料完全隔離。</div>' +
+            '<strong style="font-size:0.86rem;">分享旅帳給親友</strong>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn btn-soft btn-sm" id="copy-app-home-btn">' + ui.icon('copy', 14) + ' 複製首頁連結</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" id="preview-welcome-btn">預覽歡迎畫面</button>' +
             '</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn btn-soft btn-sm" id="copy-app-home-btn">' + ui.icon('copy', 14) + ' 複製首頁分享連結</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm" id="preview-welcome-btn">預覽親友歡迎畫面</button>' +
           '</div>' +
         '</div>';
 
       return (
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
-          '<span class="text-muted" style="font-size:0.84rem;">共 ' + list.length + ' 段旅程，點選任一卡片即可切換。</span>' +
+          '<span class="text-muted" style="font-size:0.84rem;">共 ' + list.length + ' 趟旅程</span>' +
           '<button type="button" class="btn btn-primary btn-sm" id="goto-create-trip-btn">' + ui.icon('plus', 14) + ' 建立新旅程</button>' +
         '</div>' +
         cloudSectionHtml +
@@ -212,17 +209,15 @@
               }).join('') +
             '</div>' +
           '</div>'
-        : '<div class="sub-card">' +
-            '<span class="text-muted" style="font-size:0.82rem;">獨旅模式僅記錄你自己的消費與信用卡回饋，已自動隱藏分帳與旅伴結算分頁。</span>' +
-          '</div>';
+        : '';
 
       return (
         '<form id="create-trip-form" style="display:flex;flex-direction:column;gap:14px;">' +
           '<div class="form-group">' +
             '<span class="form-label">記帳模式</span>' +
             '<div class="segmented" style="grid-template-columns:1fr 1fr;">' +
-              '<button type="button" class="seg-btn' + (!isSolo ? ' active' : '') + '" data-new-mode="group">旅伴分帳模式（多人）</button>' +
-              '<button type="button" class="seg-btn' + (isSolo ? ' active' : '') + '" data-new-mode="solo">獨旅記帳模式（個人）</button>' +
+              '<button type="button" class="seg-btn' + (!isSolo ? ' active' : '') + '" data-new-mode="group">旅伴分帳</button>' +
+              '<button type="button" class="seg-btn' + (isSolo ? ' active' : '') + '" data-new-mode="solo">獨旅記帳</button>' +
             '</div>' +
           '</div>' +
 
@@ -249,28 +244,30 @@
           '</div>' +
 
           '<div class="form-group">' +
-            '<span class="form-label">這趟旅程的日系重點色（點選即時預覽）</span>' +
+            '<span class="form-label">主題色</span>' +
             '<div class="theme-swatch-grid">' + themeGridHtml + '</div>' +
           '</div>' +
 
           membersBlock +
 
-          '<div class="sub-card" style="gap:8px;">' +
-            (reusableCards.length > 0
-              ? '<label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;cursor:pointer;">' +
-                  '<input type="checkbox" id="new-trip-reuse-cards"' + (draft.reuseMyCards ? ' checked' : '') + ' />' +
-                  '<span>沿用我現有的 ' + reusableCards.length + ' 張信用卡與回饋規則（免重設）</span>' +
-                '</label>'
-              : '') +
-            (cfg.isConfigured && currentUser
-              ? '<label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;cursor:pointer;">' +
-                  '<input type="checkbox" id="new-trip-cloud-sync"' + (draft.uploadToCloud ? ' checked' : '') + ' />' +
-                  '<span>建立後立即同步至 Supabase 雲端並產生分享邀請碼</span>' +
-                '</label>'
-              : (cfg.isConfigured
-                ? '<div class="text-soft" style="font-size:0.78rem;">提示：先登入 Google 帳號即可於建立旅程時直接同步至雲端與旅伴共用。</div>'
-                : '')) +
-          '</div>' +
+          ((reusableCards.length > 0 || cfg.isConfigured)
+            ? '<div class="sub-card" style="gap:8px;">' +
+                (reusableCards.length > 0
+                  ? '<label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;cursor:pointer;">' +
+                      '<input type="checkbox" id="new-trip-reuse-cards"' + (draft.reuseMyCards ? ' checked' : '') + ' />' +
+                      '<span>沿用現有的 ' + reusableCards.length + ' 張信用卡</span>' +
+                    '</label>'
+                  : '') +
+                (cfg.isConfigured && currentUser
+                  ? '<label style="display:flex;align-items:center;gap:8px;font-size:0.83rem;cursor:pointer;">' +
+                      '<input type="checkbox" id="new-trip-cloud-sync"' + (draft.uploadToCloud ? ' checked' : '') + ' />' +
+                      '<span>同步至雲端</span>' +
+                    '</label>'
+                  : (cfg.isConfigured
+                    ? '<div class="text-soft" style="font-size:0.78rem;">登入 Google 後可同步至雲端</div>'
+                    : '')) +
+              '</div>'
+            : '') +
         '</form>'
       );
     }
@@ -279,7 +276,7 @@
       var listCount = TabiNote.storage.listTrips().length;
       panel.innerHTML =
         '<div class="modal-header">' +
-          '<h2 class="modal-title" id="trips-modal-title">我的旅程清單</h2>' +
+          '<h2 class="modal-title" id="trips-modal-title">我的旅程</h2>' +
           '<button type="button" class="icon-btn" data-close-trips aria-label="關閉">' + ui.icon('close', 18) + '</button>' +
         '</div>' +
         '<div class="settings-tabs settings-tabs-pinned">' +
@@ -292,7 +289,7 @@
         '<div class="modal-footer">' +
           '<button type="button" class="btn btn-secondary" data-close-trips>' + (activeTab === 'create' ? '取消' : '關閉') + '</button>' +
           (activeTab === 'create'
-            ? '<button type="submit" form="create-trip-form" class="btn btn-primary" id="submit-new-trip-btn">建立新旅程並開始記帳</button>'
+            ? '<button type="submit" form="create-trip-form" class="btn btn-primary" id="submit-new-trip-btn">建立旅程</button>'
             : '') +
         '</div>';
 
@@ -515,7 +512,7 @@
             .catch(function () {
               if (submitBtn) {
                 submitBtn.disabled = false;
-                submitBtn.textContent = '建立新旅程並開始記帳';
+                submitBtn.textContent = '建立旅程';
               }
             });
         });
@@ -531,7 +528,7 @@
           isSyncingList = false;
           render();
           if (showSuccessToast) {
-            ctx.onToast('已同步最新雲端清單（共 ' + cloudTrips.length + ' 趟雲端旅程）');
+            ctx.onToast('已同步雲端清單（' + cloudTrips.length + ' 趟）');
           }
         })
         .catch(function (err) {

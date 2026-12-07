@@ -162,7 +162,7 @@
     return TabiNote.storage.signOutGoogle()
       .then(function () {
         renderAll();
-        showToast('已登出 Google 帳號（本機資料仍保留）');
+        showToast('已登出 Google');
       })
       .catch(function (err) {
         showToast('登出失敗：' + ((err && err.message) || ''), true);
@@ -183,10 +183,10 @@
       '<div class="invite-banner-wrap">' +
         '<div class="status-banner">' +
           '<div>' +
-            '<div style="font-weight:700;font-size:0.94rem;">收到旅伴的旅程邀請（' + esc(pendingInviteCode) + '）</div>' +
-            '<div class="text-muted" style="font-size:0.8rem;">請先使用 Google 帳號登入，登入後會自動為你加入這趟雲端旅程並即時同步。</div>' +
+            '<div style="font-weight:700;font-size:0.94rem;">收到旅程邀請（' + esc(pendingInviteCode) + '）</div>' +
+            '<div class="text-muted" style="font-size:0.8rem;">登入 Google 即可加入</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-google btn-sm" id="banner-google-login-btn">' + ui.icon('google', 16) + ' 使用 Google 登入並加入</button>' +
+          '<button type="button" class="btn btn-google btn-sm" id="banner-google-login-btn">' + ui.icon('google', 16) + ' Google 登入並加入</button>' +
         '</div>' +
       '</div>';
     var btn = host.querySelector('#banner-google-login-btn');
@@ -213,7 +213,7 @@
     var syncBadge = document.getElementById('header-sync-badge');
     if (syncBadge) {
       syncBadge.innerHTML = isCloud
-        ? '<span class="sync-dot online"></span><span>雲端同步 · ' + esc(appState.cloud.shareCode) + '</span>'
+        ? '<span class="sync-dot online"></span><span>雲端 · ' + esc(appState.cloud.shareCode) + '</span>'
         : '<span class="sync-dot"></span><span>' + (authUser ? '本機旅程' : '本機模式') + '</span>';
       syncBadge.className = 'badge ' + (isCloud ? 'badge-accent' : 'badge-neutral');
     }
@@ -259,12 +259,12 @@
     if (idWrap) {
       if (isSolo) {
         idWrap.innerHTML = '<span style="padding:2px 6px;font-weight:600;color:var(--accent);">獨旅模式</span>';
-        idWrap.title = '獨旅記帳模式（可在設定切換回旅伴分帳）';
+        idWrap.title = '獨旅模式';
       } else if (currentMember) {
         var opts = appState.members.map(function (m) {
           return '<option value="' + esc(m.id) + '"' + (m.id === currentMember.id ? ' selected' : '') + '>' + esc(m.name) + '</option>';
         }).join('');
-        idWrap.title = '切換操作身分（僅顯示該身分的信用卡回饋並作為預設付款人）';
+        idWrap.title = '切換身分';
         idWrap.innerHTML =
           ui.avatarHtml(currentMember) +
           '<select class="identity-select" id="identity-select" aria-label="目前操作身分">' + opts + '</select>';
@@ -273,7 +273,7 @@
           TabiNote.storage.setActiveMemberId(activeMemberId);
           var picked = appState.members.find(function (m) { return m.id === activeMemberId; });
           renderAll();
-          showToast('已切換身分為「' + ((picked && picked.name) || '') + '」（僅顯示本人信用卡回饋）');
+          showToast('已切換為「' + ((picked && picked.name) || '') + '」');
         });
       }
     }
@@ -443,7 +443,7 @@
       onToast: showToast,
       onGoogleSignIn: handleGoogleSignIn,
       onCopyAppHome: function () {
-        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製旅帳首頁連結，可分享給親友建立自己的旅程！');
+        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製首頁連結');
       },
       onPreviewWelcome: function () {
         renderWelcomeScreen();
@@ -615,7 +615,7 @@
       onToast: showToast,
       onGoogleSignIn: handleGoogleSignIn,
       onCopyAppHome: function () {
-        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製旅帳首頁連結，可分享給親友建立自己的旅程！');
+        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製首頁連結');
       },
       onPreviewWelcome: function () {
         renderWelcomeScreen();
@@ -714,7 +714,7 @@
     resetAnalyticsFilter();
     if (appState.trip.mode === 'solo' && currentTab === 'settlement') currentTab = 'expenses';
     renderAll();
-    showToast(mode === 'solo' ? '已新增全新獨旅旅程（原有旅程仍保留在清單中）' : '已新增全新旅程（原有旅程仍保留在清單中）');
+    showToast('已建立新旅程');
   }
 
   function handleToggleSettled(transferKey) {

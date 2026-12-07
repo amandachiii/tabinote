@@ -123,7 +123,7 @@
       return list.map(function (pm) {
         var label = pm.name;
         if (pm.type === 'card') {
-          label = showRates ? (pm.name + ' (海外 ' + pm.overseasRate + '%)') : '信用卡（他人的卡）';
+          label = showRates ? (pm.name + ' (海外 ' + pm.overseasRate + '%)') : '信用卡';
         }
         return '<option value="' + esc(pm.id) + '"' + (draft.paymentMethodId === pm.id ? ' selected' : '') + '>' + esc(label) + '</option>';
       }).join('');
@@ -191,12 +191,12 @@
 
       panel.innerHTML =
         '<div class="modal-header">' +
-          '<h2 class="modal-title" id="expense-modal-title">' + (existing ? '編輯消費紀錄' : (isSolo ? '記一筆獨旅消費' : '記一筆新消費')) + '</h2>' +
+          '<h2 class="modal-title" id="expense-modal-title">' + (existing ? '編輯消費' : '新增消費') + '</h2>' +
           '<button type="button" class="icon-btn" data-close-modal aria-label="關閉">' + ui.icon('close', 18) + '</button>' +
         '</div>' +
         '<form class="modal-body" id="expense-form">' +
           '<div class="form-group">' +
-            '<label class="form-label"><span>消費金額與幣別</span><span id="form-home-preview" class="num text-muted"></span></label>' +
+            '<label class="form-label"><span>金額</span><span id="form-home-preview" class="num text-muted"></span></label>' +
             '<div class="amount-currency-row">' +
               '<select class="select" id="exp-currency">' + curOptions + '</select>' +
               '<input type="number" step="any" min="0" inputmode="decimal" class="input input-amount num" id="exp-amount" placeholder="0" value="' + esc(draft.amount) + '" required />' +
@@ -218,7 +218,7 @@
               '<span>消費品項</span>' +
               '<span id="auto-cat-badge" class="badge badge-accent" style="display:none;">自動分類</span>' +
             '</label>' +
-            '<input type="text" class="input" id="exp-title" placeholder="例如：一蘭拉麵、成田特快、松本清藥妝..." value="' + esc(draft.title) + '" required />' +
+            '<input type="text" class="input" id="exp-title" placeholder="輸入品項名稱" value="' + esc(draft.title) + '" required />' +
           '</div>' +
 
           '<div class="form-group">' +
@@ -230,14 +230,14 @@
           splitSectionBlock +
 
           '<div class="form-group">' +
-            '<span class="form-label"><span>收據／明細照片（支援 AI 自動翻譯成中文）</span></span>' +
+            '<span class="form-label"><span>收據照片</span></span>' +
             '<input type="file" id="exp-receipt-input" accept="image/*" style="display:none;" />' +
             '<div class="receipt-box" id="exp-receipt-box"></div>' +
           '</div>' +
 
           '<div class="form-group">' +
-            '<label class="form-label" for="exp-note">備註（選填）</label>' +
-            '<input type="text" class="input" id="exp-note" placeholder="補充說明、店名或發票備忘" value="' + esc(draft.note) + '" />' +
+            '<label class="form-label" for="exp-note">備註</label>' +
+            '<input type="text" class="input" id="exp-note" placeholder="補充說明" value="' + esc(draft.note) + '" />' +
           '</div>' +
         '</form>' +
         '<div class="modal-footer">' +
@@ -258,8 +258,7 @@
 
       var pm = getPm(draft.paymentMethodId);
       if (isForeign) {
-        var modeLabel = pm && pm.type === 'cash' ? '現金鎖定匯率' : '刷卡參考匯率';
-        rateHint.textContent = '1 ' + draft.currency + ' = ' + draft.exchangeRate + ' ' + homeCur + '（' + modeLabel + '）';
+        rateHint.textContent = '1 ' + draft.currency + ' = ' + draft.exchangeRate + ' ' + homeCur;
       }
 
       var amt = Number(draft.amount || 0);
@@ -303,11 +302,7 @@
 
       // 旅伴模式下若付款人不是自己，隱藏他人的信用卡回饋明細
       if (!isSolo && draft.payerId !== activeMemberId) {
-        var payerObj = state.members.find(function (m) { return m.id === draft.payerId; });
-        host.innerHTML =
-          '<div class="rate-helper" style="margin-top:4px;">' +
-            '<span>此筆由【' + esc((payerObj && payerObj.name) || '旅伴') + '】刷卡，信用卡回饋僅由刷卡人本人檢視，不納入分帳。</span>' +
-          '</div>';
+        host.innerHTML = '';
         return;
       }
 
@@ -375,7 +370,7 @@
           : cur.formatMoney(0, draft.currency, currencies, { decimals: dec });
         splitHost.innerHTML =
           '<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.86rem;">' +
-            '<span>所有旅伴（' + state.members.length + ' 人）平均分攤</span>' +
+            '<span>全員 ' + state.members.length + ' 人平分</span>' +
             '<strong class="num">每人約 ' + esc(per) + '</strong>' +
           '</div>';
         return;
@@ -388,7 +383,7 @@
           : cur.formatMoney(0, draft.currency, currencies, { decimals: dec });
         splitHost.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;color:var(--text-secondary);">' +
-            '<span>點選參與分攤的旅伴（已選 ' + selCount + ' 人）</span>' +
+            '<span>已選 ' + selCount + ' 人</span>' +
             '<strong class="num" style="color:var(--text-primary);">每人約 ' + esc(perSel) + '</strong>' +
           '</div>' +
           '<div class="member-check-grid">' +
@@ -420,7 +415,7 @@
 
       if (draft.splitType === 'full_behalf') {
         splitHost.innerHTML =
-          '<div style="font-size:0.82rem;color:var(--text-secondary);">選擇幫哪一位旅伴全額代墊此筆費用：</div>' +
+          '<div style="font-size:0.82rem;color:var(--text-secondary);">代墊對象</div>' +
           '<div class="member-check-grid">' +
             state.members.map(function (m) {
               var chosen = draft.behalfMemberId === m.id;
@@ -454,7 +449,7 @@
 
       splitHost.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;color:var(--text-secondary);">' +
-          '<span>輸入每位旅伴的實際原幣金額 (' + esc(draft.currency) + ')</span>' +
+          '<span>自訂金額 (' + esc(draft.currency) + ')</span>' +
           '<button type="button" class="btn btn-soft btn-sm" id="split-fill-remaining">餘額平分</button>' +
         '</div>' +
         '<div class="custom-split-list">' +
@@ -602,18 +597,17 @@
 
       var privacyNoticeHtml =
         '<div class="receipt-privacy-notice">' +
-          '⚠ <strong>隱私提醒：</strong>拍攝或上傳收據明細前，請務必遮蔽或裁切<strong>信用卡卡號</strong>、授權碼、簽名及個人敏感資訊，避免誤傳。' +
+          '⚠ 請勿上傳信用卡卡號或個人敏感資訊。' +
         '</div>';
 
       if (!draft.receiptPhoto) {
         box.innerHTML =
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
             '<div style="font-size:0.82rem;color:var(--text-secondary);">' +
-              '拍照或上傳外語收據，系統自動壓縮保存' +
-              (geminiCfg.isConfigured ? '並立即翻譯成繁體中文明細。' : '；填入免費 Gemini Key 即可自動翻譯成中文。') +
+              '支援拍照上傳與 AI 翻譯' +
             '</div>' +
             '<button type="button" class="btn btn-soft btn-sm" id="btn-pick-receipt">' +
-              ui.icon('camera', 15) + ' 上傳／拍攝明細照片' +
+              ui.icon('camera', 15) + ' 上傳照片' +
             '</button>' +
           '</div>' +
           privacyNoticeHtml;
@@ -627,8 +621,8 @@
       var sizeKb = Math.round((draft.receiptPhoto.length * 3) / 4 / 1024);
       var inlineKeyHtml = draft.showInlineKeyBox
         ? '<div class="sub-card" style="background:var(--bg-surface);">' +
-            '<div style="font-size:0.8rem;font-weight:600;">填入免費 Google Gemini API Key 立即啟用收據中文翻譯</div>' +
-            '<div class="text-soft" style="font-size:0.75rem;">可於 Google AI Studio (aistudio.google.com/apikey) 免費取得，金鑰僅儲存在你的瀏覽器。</div>' +
+            '<div style="font-size:0.8rem;font-weight:600;">填入 Gemini API Key 啟用翻譯</div>' +
+            '<div class="text-soft" style="font-size:0.75rem;">至 aistudio.google.com/apikey 取得，僅存於本機。</div>' +
             '<div style="display:flex;gap:8px;">' +
               '<input type="password" class="input" id="inline-gemini-key" placeholder="AIza..." style="padding:7px 10px;font-size:0.84rem;" />' +
               '<button type="button" class="btn btn-primary btn-sm" id="inline-save-gemini-btn">儲存並翻譯</button>' +
@@ -742,10 +736,10 @@
             '<span class="receipt-thumb-hint">點擊放大</span>' +
           '</button>' +
           '<div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:8px;">' +
-            '<div style="font-size:0.8rem;color:var(--text-secondary);">已附加明細照片（約 ' + sizeKb + ' KB）</div>' +
+            '<div style="font-size:0.8rem;color:var(--text-secondary);">已附照片（' + sizeKb + ' KB）</div>' +
             '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
               '<button type="button" class="btn btn-primary btn-sm" id="btn-translate-receipt"' + (draft.receiptBusyText ? ' disabled' : '') + '>' +
-                ui.icon('translate', 14) + (tr ? ' 重新翻譯成中文' : ' AI 翻譯成繁體中文') +
+                ui.icon('translate', 14) + (tr ? ' 重新翻譯' : ' AI 翻譯') +
               '</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" id="btn-replace-receipt">更換照片</button>' +
               '<button type="button" class="btn btn-danger-soft btn-sm" id="btn-remove-receipt">移除</button>' +
@@ -879,7 +873,7 @@
                 return '<span class="badge badge-accent num">' + esc(m.name) + ' ' + esc(cur.formatMoney(calc.shares[m.id], activeCur, currencies, { decimals: activeDec })) + '</span>';
               }).join('') +
             '</div>'
-          : '<div class="text-soft">請勾選上方品項的歸屬旅伴，或在下方選擇「未勾選品項」規則以試算拆帳。</div>';
+          : '<div class="text-soft">請勾選各品項歸屬旅伴</div>';
 
         footer.innerHTML =
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +

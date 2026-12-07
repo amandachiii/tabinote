@@ -83,12 +83,12 @@
         '</div>';
 
     var rewardKpiLabel = isSolo
-      ? '信用卡預估淨回饋'
-      : ('我的信用卡淨回饋 (' + ((activeMember && activeMember.name) || '我') + ')');
+      ? '信用卡淨回饋'
+      : '我的淨回饋';
     var rewardKpiSub = isSolo
       ? ('回饋 ' + cur.formatMoney(rewardSummary.totals.totalActualReward, homeCur, currencies, { decimals: 0 }) +
           ' − 手續費 ' + cur.formatMoney(rewardSummary.totals.totalFxFee, homeCur, currencies, { decimals: 0 }))
-      : '僅自己可見 · 不與旅伴平分';
+      : '僅本人可見';
 
     var statusShort = isSolo && dateStatus.status === 'ended' ? '獨旅已完成' : dateStatus.shortLabel;
 
@@ -98,7 +98,7 @@
         '<div class="kpi-card">' +
           '<span class="kpi-label">旅程總花費 (' + esc(homeCur) + ')</span>' +
           '<span class="kpi-value num">' + esc(cur.formatMoney(grandTotalHome, homeCur, currencies)) + '</span>' +
-          '<span class="kpi-sub">共 ' + state.expenses.length + ' 筆消費紀錄</span>' +
+          '<span class="kpi-sub">共 ' + state.expenses.length + ' 筆</span>' +
         '</div>' +
         secondKpiHtml +
         '<div class="kpi-card">' +
@@ -133,11 +133,10 @@
           kpiHtml +
           '<section class="empty-state">' +
             '<div class="empty-icon">' + ui.icon('book', 28) + '</div>' +
-            '<h2 style="font-size:1.1rem;">' + (isSolo ? '開始記錄這趟獨旅的第一筆花費吧' : '開始記錄這趟旅程的第一筆花費吧') + '</h2>' +
-            '<p class="text-muted" style="max-width:460px;font-size:0.9rem;">支援多幣別即時匯率、個人專屬信用卡回饋、外語收據 AI 翻譯與圓餅圖匯總；先挑一個這趟旅程專屬的日系重點色吧：</p>' +
+            '<h2 style="font-size:1.1rem;">開始記錄第一筆花費</h2>' +
             '<div class="theme-swatch-compact">' + themeChipsHtml + '</div>' +
             '<div class="empty-actions">' +
-              '<button type="button" class="btn btn-primary" data-action="open-add">' + ui.icon('plus', 16) + ' 記下第一筆花費</button>' +
+              '<button type="button" class="btn btn-primary" data-action="open-add">' + ui.icon('plus', 16) + ' 記一筆</button>' +
               '<button type="button" class="btn btn-soft" data-action="load-sample">' + ui.icon('sparkles', 16) + ' 東京旅伴範例</button>' +
               '<button type="button" class="btn btn-secondary" data-action="load-solo-sample">' + ui.icon('sparkles', 16) + ' 京都獨旅範例</button>' +
             '</div>' +
@@ -179,7 +178,7 @@
         '<div class="search-row">' +
           '<div class="search-box">' +
             ui.icon('search', 16) +
-            '<input type="search" id="expense-search-input" placeholder="搜尋品項或備註（例如：拉麵、藥妝、車票）" value="' + esc(filters.search || '') + '" />' +
+            '<input type="search" id="expense-search-input" placeholder="搜尋品項或備註" value="' + esc(filters.search || '') + '" />' +
           '</div>' +
           (!isSolo
             ? '<select class="select" id="expense-payer-filter" style="width:auto;min-width:132px;">' + payerOptions + '</select>'
@@ -241,7 +240,7 @@
           }
 
           var receiptBadge = exp.receiptPhoto
-            ? '<span class="badge badge-info">' + ui.icon('image', 12) + (exp.receiptTranslation ? ' 收據・已翻中文' : ' 附收據') + '</span>'
+            ? '<span class="badge badge-info">' + ui.icon('image', 12) + (exp.receiptTranslation ? ' 已翻譯' : ' 收據') + '</span>'
             : '';
 
           var tagsHtml = isSolo
