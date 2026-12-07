@@ -592,6 +592,17 @@ function assertApprox(actual, expected, eps, msg) {
   assertEq(pubRow.private_owner_id, null, '共同消費的 private_owner_id 必須為 null');
   assertEq(TabiNote.supabaseClient.rowToExpense(pubRow).isPrivate, false, '共同消費還原後 isPrivate 應為 false');
 
+  // 測試圖表匯總「全部 / 團體花費 / 個人花費」分頁過濾邏輯
+  var mixedExpenses = [
+    { id: 'x1', payerId: 'm1', splitType: 'equal_all', shares: { m1: 500, m2: 500 }, isPrivate: false },
+    { id: 'x2', payerId: 'm1', splitType: 'full_behalf', shares: { m2: 800 }, isPrivate: false },
+    { id: 'x3', payerId: 'm1', splitType: 'full_behalf', shares: { m1: 1200 }, isPrivate: true },
+    { id: 'x4', payerId: 'm1', splitType: 'full_behalf', shares: { m1: 600 }, isPrivate: false }
+  ];
+  assertEq(TabiNote.views.filterExpensesByScope(mixedExpenses, 'all').length, 4, '全部花費應包含全部 4 筆');
+  assertEq(TabiNote.views.filterExpensesByScope(mixedExpenses, 'group').length, 2, '團體花費應只包含平分與幫旅伴代墊 2 筆');
+  assertEq(TabiNote.views.filterExpensesByScope(mixedExpenses, 'personal').length, 2, '個人花費應包含私密與個人自付 2 筆');
+
   delete globalThis.localStorage;
 })();
 

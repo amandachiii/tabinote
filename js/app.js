@@ -23,6 +23,7 @@
   };
   var analyticsFilter = {
     mode: 'all',
+    scope: 'all',
     singleDate: '',
     startDate: '',
     endDate: '',
@@ -664,7 +665,7 @@
   }
 
   function resetAnalyticsFilter() {
-    analyticsFilter = { mode: 'all', singleDate: '', startDate: '', endDate: '', selectedCategory: null };
+    analyticsFilter = { mode: 'all', scope: 'all', singleDate: '', startDate: '', endDate: '', selectedCategory: null };
   }
 
   function handleLoadSample() {

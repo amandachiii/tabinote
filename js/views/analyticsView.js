@@ -4,6 +4,33 @@
   var TabiNote = (root.TabiNote = root.TabiNote || {});
 
   /**
+   * 判斷是否為個人花費（含僅自己可見的私密花費，或個人自付不與他人分帳）
+   */
+  function isPersonalExpense(exp) {
+    if (!exp) return false;
+    if (exp.isPrivate || exp.splitType === 'personal') return true;
+    if (exp.splitType === 'full_behalf') {
+      var shareIds = Object.keys(exp.shares || {}).filter(function (k) { return Number(exp.shares[k]) > 0; });
+      if (shareIds.length === 1 && shareIds[0] === exp.payerId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 依花費範圍過濾（all | group | personal）
+   */
+  function filterExpensesByScope(expenses, scope) {
+    var list = expenses || [];
+    if (scope === 'group') {
+      return list.filter(function (exp) { return !isPersonalExpense(exp); });
+    }
+    if (scope === 'personal') {
+      return list.filter(function (exp) { return isPersonalExpense(exp); });
+    }
+    return list.slice();
+  }
+
+  /**
    * 依日期模式過濾消費明細（all | single | range）
    */
   function filterExpensesByDate(expenses, dateFilter) {
@@ -118,17 +145,23 @@
       return;
     }
 
-    // 整理旅程所有有消費的日期（由舊到新），方便單日點選
+    var af = ctx.analyticsFilter || { mode: 'all', scope: 'all', singleDate: '', startDate: '', endDate: '', selectedCategory: null };
+    var activeScope = isSolo ? 'all' : (af.scope || 'all');
+
+    // 先依團體／個人分頁過濾，再整理可選日期與套用日期區間
+    var scopedExpenses = filterExpensesByScope(state.expenses, activeScope);
+
     var allDateSet = {};
-    state.expenses.forEach(function (e) { if (e.date) allDateSet[e.date] = true; });
+    scopedExpenses.forEach(function (e) { if (e.date) allDateSet[e.date] = true; });
     var availableDates = Object.keys(allDateSet).sort();
 
-    var af = ctx.analyticsFilter || { mode: 'all', singleDate: '', startDate: '', endDate: '', selectedCategory: null };
-    var effectiveSingle = af.singleDate || availableDates[0] || state.trip.startDate;
+    var effectiveSingle = (af.singleDate && allDateSet[af.singleDate])
+      ? af.singleDate
+      : (af.singleDate || availableDates[0] || state.trip.startDate);
     var effectiveStart = af.startDate || state.trip.startDate || availableDates[0] || '';
     var effectiveEnd = af.endDate || state.trip.endDate || availableDates[availableDates.length - 1] || '';
 
-    var filteredExpenses = filterExpensesByDate(state.expenses, {
+    var filteredExpenses = filterExpensesByDate(scopedExpenses, {
       mode: af.mode,
       singleDate: effectiveSingle,
       startDate: effectiveStart,
@@ -139,7 +172,18 @@
       ? ui.formatDateZh(effectiveSingle)
       : (af.mode === 'range'
         ? ((effectiveStart || '不限') + ' ~ ' + (effectiveEnd || '不限'))
-        : '全部旅程日期');
+        : '全部日期');
+
+    var groupCount = filterExpensesByScope(state.expenses, 'group').length;
+    var personalCount = filterExpensesByScope(state.expenses, 'personal').length;
+
+    var scopeTabsHtml = !isSolo
+      ? '<div class="segmented" style="grid-template-columns:repeat(3,minmax(0,1fr));">' +
+          '<button type="button" class="seg-btn' + (activeScope === 'all' ? ' active' : '') + '" data-analytics-scope="all">全部花費 (' + state.expenses.length + ')</button>' +
+          '<button type="button" class="seg-btn' + (activeScope === 'group' ? ' active' : '') + '" data-analytics-scope="group">團體花費 (' + groupCount + ')</button>' +
+          '<button type="button" class="seg-btn' + (activeScope === 'personal' ? ' active' : '') + '" data-analytics-scope="personal">個人花費 (' + personalCount + ')</button>' +
+        '</div>'
+      : '';
 
     // 日期模式篩選卡片
     var datePickerDetailHtml = '';
@@ -164,6 +208,7 @@
 
     var dateFilterCardHtml =
       '<section class="card card-compact date-filter-bar">' +
+        scopeTabsHtml +
         '<div class="date-filter-top">' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<strong style="font-size:0.9rem;">日期範圍</strong>' +
@@ -179,6 +224,15 @@
       '</section>';
 
     function bindDateFilterEvents() {
+      container.querySelectorAll('[data-analytics-scope]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          ctx.onAnalyticsFilterChange({
+            scope: btn.getAttribute('data-analytics-scope'),
+            selectedCategory: null
+          });
+        });
+      });
+
       container.querySelectorAll('[data-date-mode]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var nextMode = btn.getAttribute('data-date-mode');
@@ -227,21 +281,22 @@
       }
     }
 
-    // 若所選日期區間內沒有消費紀錄
+    // 若所選條件內沒有消費紀錄
     if (filteredExpenses.length === 0) {
+      var scopeText = activeScope === 'group' ? '團體花費' : (activeScope === 'personal' ? '個人花費' : '消費');
       container.innerHTML =
         '<div class="view-enter" style="display:flex;flex-direction:column;gap:16px;">' +
           dateFilterCardHtml +
           '<section class="card" style="text-align:center;padding:38px 20px;">' +
-            '<p class="text-muted" style="font-size:0.94rem;">所選日期（' + esc(rangeLabel) + '）內沒有消費紀錄</p>' +
-            '<button type="button" class="btn btn-soft btn-sm" style="margin-top:12px;" id="analytics-empty-reset">切換回全部日期</button>' +
+            '<p class="text-muted" style="font-size:0.94rem;">此篩選條件下尚無' + esc(scopeText) + '紀錄</p>' +
+            '<button type="button" class="btn btn-soft btn-sm" style="margin-top:12px;" id="analytics-empty-reset">顯示全部花費</button>' +
           '</section>' +
         '</div>';
       bindDateFilterEvents();
       var erBtn = container.querySelector('#analytics-empty-reset');
       if (erBtn) {
         erBtn.addEventListener('click', function () {
-          ctx.onAnalyticsFilterChange({ mode: 'all', selectedCategory: null });
+          ctx.onAnalyticsFilterChange({ mode: 'all', scope: 'all', selectedCategory: null });
         });
       }
       return;
@@ -329,15 +384,27 @@
           pmName = '信用卡';
         }
 
+        var personalBadge = '';
+        if (!isSolo) {
+          if (exp.isPrivate) {
+            personalBadge = ' <span class="badge badge-accent" style="font-size:0.68rem;padding:1px 7px;">個人私密</span>';
+          } else if (isPersonalExpense(exp)) {
+            personalBadge = ' <span class="badge badge-neutral" style="font-size:0.68rem;padding:1px 7px;">個人花費</span>';
+          }
+        }
+
         return (
-          '<button type="button" class="drilldown-item" data-drill-expense="' + esc(exp.id) + '">' +
-            '<div style="min-width:0;display:flex;flex-direction:column;gap:2px;">' +
-              '<div style="font-weight:600;font-size:0.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(exp.title) + '</div>' +
+          '<button type="button" class="drilldown-item' + (exp.isPrivate ? ' is-private' : '') + '" data-drill-expense="' + esc(exp.id) + '">' +
+            '<div style="min-width:0;display:flex;flex-direction:column;gap:3px;">' +
+              '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                '<span style="font-weight:600;font-size:0.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(exp.title) + '</span>' +
+                personalBadge +
+              '</div>' +
               '<div class="text-soft" style="font-size:0.76rem;">' +
                 esc(ui.formatDateZh(exp.date)) +
                 (!isSolo && payer ? ' · ' + esc(payer.name) + ' 付' : '') +
                 ' · ' + esc(pmName) +
-                (exp.receiptPhoto ? ' · 附收據' : '') +
+                (exp.receiptPhoto ? ' · 收據' : '') +
               '</div>' +
             '</div>' +
             '<div style="text-align:right;flex-shrink:0;">' +
@@ -418,7 +485,7 @@
           '</section>' +
         '</div>' +
 
-        (!isSolo
+        (!isSolo && activeScope !== 'personal'
           ? '<section class="card">' +
               '<div class="card-header">' +
                 '<div>' +
@@ -481,6 +548,8 @@
   }
 
   TabiNote.views = TabiNote.views || {};
+  TabiNote.views.isPersonalExpense = isPersonalExpense;
+  TabiNote.views.filterExpensesByScope = filterExpensesByScope;
   TabiNote.views.filterExpensesByDate = filterExpensesByDate;
   TabiNote.views.buildCategoryTotals = buildCategoryTotals;
   TabiNote.views.renderAnalyticsView = renderAnalyticsView;

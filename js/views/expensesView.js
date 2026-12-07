@@ -267,7 +267,7 @@
               receiptBadge;
 
           return (
-            '<button type="button" class="expense-item" data-expense-id="' + esc(exp.id) + '">' +
+            '<button type="button" class="expense-item' + (exp.isPrivate ? ' is-private' : '') + '" data-expense-id="' + esc(exp.id) + '">' +
               '<div class="cat-icon-box" style="background:' + esc(cat.softBg) + ';color:' + esc(cat.color) + ';">' +
                 ui.icon(cat.icon, 20) +
               '</div>' +

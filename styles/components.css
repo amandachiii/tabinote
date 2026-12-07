@@ -438,6 +438,18 @@
   transform: translateY(-1px);
 }
 
+.expense-item.is-private {
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-soft) 58%, var(--bg-surface));
+  border-color: var(--accent-border);
+  border-left: 3.5px solid var(--accent);
+}
+
+.expense-item.is-private:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .cat-icon-box {
   width: 40px;
   height: 40px;
@@ -951,6 +963,18 @@
 .drilldown-item:hover {
   border-color: var(--accent-border);
   background: var(--bg-surface);
+}
+
+.drilldown-item.is-private {
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-soft) 52%, var(--bg-surface));
+  border-color: var(--accent-border);
+  border-left: 3px solid var(--accent);
+}
+
+.drilldown-item.is-private:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .legend-left {
