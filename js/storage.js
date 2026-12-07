@@ -103,18 +103,25 @@
 
   function saveLocalState(state, keepActive) {
     var store = readMultiStore();
-    var normalized = normalizeState(JSON.parse(JSON.stringify(state)), store.activeId);
-    normalized.updatedAt = new Date().toISOString();
+    var copy = JSON.parse(JSON.stringify(state));
 
-    if (normalized.cloud && normalized.cloud.shareCode) {
+    // 若是雲端旅程且未帶入 localId，先以 shareCode 找既有快取；找不到則配發新 localId，
+    // 避免誤用 store.activeId 而覆蓋原本的本機旅程或其他雲端旅程
+    var fallbackId = store.activeId;
+    if (copy && copy.cloud && copy.cloud.shareCode) {
       var matchedId = store.order.find(function (id) {
         var t = store.trips[id];
-        return t && t.cloud && t.cloud.shareCode === normalized.cloud.shareCode;
+        return t && t.cloud && t.cloud.shareCode === copy.cloud.shareCode;
       });
       if (matchedId) {
-        normalized.localId = matchedId;
+        copy.localId = matchedId;
+      } else if (!copy.localId) {
+        fallbackId = makeLocalTripId();
       }
     }
+
+    var normalized = normalizeState(copy, fallbackId);
+    normalized.updatedAt = new Date().toISOString();
 
     store.trips[normalized.localId] = normalized;
     if (store.order.indexOf(normalized.localId) === -1) {

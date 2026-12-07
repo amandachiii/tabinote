@@ -508,6 +508,39 @@ function assertApprox(actual, expected, eps, msg) {
   var delLast = TabiNote.storage.deleteTripFromList(migrated.localId);
   assertEq(delLast.deleted, false, '最後 1 段旅程應受保護不可刪除');
 
+  // 模擬拉取 2 筆全新雲端旅程（無 localId）時，不得覆蓋既有本機旅程，且兩筆雲端旅程都應獨立保存
+  var cloudA = TabiNote.sampleData.createEmptyState('group', 'indigo');
+  cloudA.trip.name = '雲端沖繩';
+  cloudA.cloud = { tripId: 'uuid-a', shareCode: 'tabi-aaaaaaaaaa' };
+  var cloudB = TabiNote.sampleData.createEmptyState('solo', 'sakura');
+  cloudB.trip.name = '雲端福岡';
+  cloudB.cloud = { tripId: 'uuid-b', shareCode: 'tabi-bbbbbbbbbb' };
+
+  TabiNote.storage.saveLocalState(cloudA, true);
+  TabiNote.storage.saveLocalState(cloudB, true);
+  var afterCloudSync = TabiNote.storage.listTrips();
+  assertEq(afterCloudSync.length, 3, '同步 2 筆新雲端旅程後應保留原本機旅程共 3 趟');
+  assertEq(
+    afterCloudSync.some(function (e) { return e.state.trip.name === '舊版東京紀錄' && !(e.state.cloud && e.state.cloud.shareCode); }),
+    true,
+    '既有本機旅程不可被雲端同步覆蓋'
+  );
+  assertEq(
+    afterCloudSync.some(function (e) { return e.state.trip.name === '雲端沖繩'; }) &&
+    afterCloudSync.some(function (e) { return e.state.trip.name === '雲端福岡'; }),
+    true,
+    '多筆新雲端旅程皆應各自保存且互不覆蓋'
+  );
+  // 重複同步同一筆雲端旅程應更新原地、不產生重複項
+  cloudA.trip.name = '雲端沖繩（已更新）';
+  TabiNote.storage.saveLocalState(cloudA, true);
+  assertEq(TabiNote.storage.listTrips().length, 3, '重複同步既有雲端旅程不應重複新增');
+  assertEq(
+    TabiNote.storage.listTrips().some(function (e) { return e.state.trip.name === '雲端沖繩（已更新）'; }),
+    true,
+    '重複同步應正確更新既有雲端旅程名稱'
+  );
+
   // 測試親友初次進入歡迎畫面判斷邏輯
   var freshMem = {};
   globalThis.localStorage = {
