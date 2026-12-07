@@ -5,6 +5,9 @@
 
   function getSplitLabel(exp, memberMap) {
     var shareIds = Object.keys(exp.shares || {}).filter(function (k) { return Number(exp.shares[k]) > 0; });
+    if (exp.isPrivate) {
+      return { text: '僅我可見', badgeClass: 'badge-accent' };
+    }
     if (exp.splitType === 'personal' || (exp.splitType === 'full_behalf' && shareIds.length === 1 && shareIds[0] === exp.payerId)) {
       return { text: '個人自付', badgeClass: 'badge-neutral' };
     }
@@ -60,9 +63,12 @@
 
     // 篩選條件套用
     var query = (filters.search || '').trim().toLowerCase();
+    var visFilter = filters.visibility || 'all';
     var filtered = state.expenses.filter(function (exp) {
       if (filters.category !== 'all' && exp.category !== filters.category) return false;
       if (!isSolo && filters.payerId !== 'all' && exp.payerId !== filters.payerId) return false;
+      if (!isSolo && visFilter === 'shared' && exp.isPrivate) return false;
+      if (!isSolo && visFilter === 'private' && !exp.isPrivate) return false;
       if (query) {
         var hay = (exp.title + ' ' + (exp.note || '')).toLowerCase();
         if (hay.indexOf(query) === -1) return false;
@@ -176,6 +182,11 @@
         );
       }).join('');
 
+    var visOptions =
+      '<option value="all"' + (visFilter === 'all' ? ' selected' : '') + '>全部明細</option>' +
+      '<option value="shared"' + (visFilter === 'shared' ? ' selected' : '') + '>共同分帳</option>' +
+      '<option value="private"' + (visFilter === 'private' ? ' selected' : '') + '>僅我可見</option>';
+
     var filterHtml =
       '<section class="card card-compact filter-bar">' +
         '<div class="search-row">' +
@@ -184,7 +195,8 @@
             '<input type="search" id="expense-search-input" placeholder="搜尋品項或備註" value="' + esc(filters.search || '') + '" />' +
           '</div>' +
           (!isSolo
-            ? '<select class="select" id="expense-payer-filter" style="width:auto;min-width:132px;">' + payerOptions + '</select>'
+            ? '<select class="select" id="expense-visibility-filter" style="width:auto;min-width:112px;">' + visOptions + '</select>' +
+              '<select class="select" id="expense-payer-filter" style="width:auto;min-width:124px;">' + payerOptions + '</select>'
             : '') +
         '</div>' +
         '<div class="chip-scroll">' + categoryChips + '</div>' +
@@ -303,6 +315,13 @@
       });
     }
 
+    var visSelect = container.querySelector('#expense-visibility-filter');
+    if (visSelect) {
+      visSelect.addEventListener('change', function (e) {
+        ctx.onFilterChange({ visibility: e.target.value });
+      });
+    }
+
     var payerSelect = container.querySelector('#expense-payer-filter');
     if (payerSelect) {
       payerSelect.addEventListener('change', function (e) {
@@ -319,7 +338,7 @@
     var resetBtn = container.querySelector('[data-action="reset-filters"]');
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
-        ctx.onFilterChange({ search: '', category: 'all', payerId: 'all' });
+        ctx.onFilterChange({ search: '', category: 'all', payerId: 'all', visibility: 'all' });
       });
     }
 

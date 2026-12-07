@@ -110,7 +110,7 @@
     return base;
   }
 
-  function expenseToRow(exp, tripId) {
+  function expenseToRow(exp, tripId, currentUserId) {
     return {
       id: exp.id,
       trip_id: tripId,
@@ -128,6 +128,7 @@
       note: exp.note || '',
       receipt_photo: exp.receiptPhoto || null,
       receipt_translation: exp.receiptTranslation || null,
+      private_owner_id: exp.isPrivate ? (exp.privateOwnerId || currentUserId || null) : null,
       created_at: exp.createdAt || new Date().toISOString()
     };
   }
@@ -149,6 +150,8 @@
       note: row.note || '',
       receiptPhoto: row.receipt_photo || null,
       receiptTranslation: row.receipt_translation || null,
+      isPrivate: Boolean(row.private_owner_id),
+      privateOwnerId: row.private_owner_id || null,
       createdAt: row.created_at || new Date().toISOString()
     };
   }
@@ -461,7 +464,7 @@
                 tasks.push(client.from('payment_methods').insert(clonedPMs.map(function (pm, i) { return paymentMethodToRow(pm, tripId, i, userId); })));
               }
               if (clonedExpenses.length > 0) {
-                tasks.push(client.from('expenses').insert(clonedExpenses.map(function (e) { return expenseToRow(e, tripId); })));
+                tasks.push(client.from('expenses').insert(clonedExpenses.map(function (e) { return expenseToRow(e, tripId, userId); })));
               }
               var settledRows = Object.keys(clonedSettled).map(function (k) {
                 return { trip_id: tripId, transfer_key: k, is_settled: true };
@@ -579,11 +582,11 @@
   }
 
   function upsertExpense(url, anonKey, shareCode, tripId, expense) {
-    return requireSession(url, anonKey).then(function () {
+    return requireSession(url, anonKey).then(function (info) {
       var client = getAuthClient(url, anonKey);
       return client
         .from('expenses')
-        .upsert(expenseToRow(expense, tripId), { onConflict: 'id' })
+        .upsert(expenseToRow(expense, tripId, info.user.id), { onConflict: 'id' })
         .then(function (res) {
           if (res.error) throw new Error(res.error.message);
         });

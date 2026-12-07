@@ -651,7 +651,9 @@
     return TabiNote.supabaseClient.upsertExpense(
       cfg.url, cfg.anonKey, state.cloud.shareCode, state.cloud.tripId, expense
     ).then(function () {
-      TabiNote.supabaseClient.notifyTripUpdated(cfg.url, cfg.anonKey, state.cloud.shareCode);
+      if (!expense || !expense.isPrivate) {
+        TabiNote.supabaseClient.notifyTripUpdated(cfg.url, cfg.anonKey, state.cloud.shareCode);
+      }
     });
   }
 

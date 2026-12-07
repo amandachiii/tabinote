@@ -18,7 +18,8 @@
   var expenseFilters = {
     search: '',
     category: 'all',
-    payerId: 'all'
+    payerId: 'all',
+    visibility: 'all'
   };
   var analyticsFilter = {
     mode: 'all',
@@ -365,7 +366,7 @@
         TabiNote.storage.joinCloudTrip(code)
           .then(function (cloudState) {
             appState = cloudState;
-            expenseFilters = { search: '', category: 'all', payerId: 'all' };
+            expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             resetAnalyticsFilter();
             exitWelcome();
             bindRealtime();
@@ -431,7 +432,7 @@
         var next = TabiNote.storage.switchToTrip(localId);
         if (!next) return;
         appState = next;
-        expenseFilters = { search: '', category: 'all', payerId: 'all' };
+        expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
         resetAnalyticsFilter();
         if (appState.trip.mode === 'solo' && currentTab === 'settlement') currentTab = 'expenses';
         renderAll();
@@ -453,7 +454,7 @@
         var res = TabiNote.storage.deleteTripFromList(localId);
         if (res.deleted) {
           appState = res.activeState;
-          expenseFilters = { search: '', category: 'all', payerId: 'all' };
+          expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
           resetAnalyticsFilter();
           renderAll();
           if (TabiNote.storage.isCloudActive(appState)) bindRealtime();
@@ -477,7 +478,7 @@
         }
 
         exitWelcome();
-        expenseFilters = { search: '', category: 'all', payerId: 'all' };
+        expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
         resetAnalyticsFilter();
         currentTab = 'expenses';
         renderAll();
@@ -505,7 +506,7 @@
         return TabiNote.storage.joinCloudTrip(shareCode)
           .then(function (cloudState) {
             appState = cloudState;
-            expenseFilters = { search: '', category: 'all', payerId: 'all' };
+            expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             resetAnalyticsFilter();
             bindRealtime();
             renderAll();
@@ -644,7 +645,7 @@
         return TabiNote.storage.joinCloudTrip(shareCode)
           .then(function (cloudState) {
             appState = cloudState;
-            expenseFilters = { search: '', category: 'all', payerId: 'all' };
+            expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
             bindRealtime();
             renderAll();
             showToast('已成功加入雲端旅程「' + appState.trip.name + '」');
@@ -673,7 +674,7 @@
     appState = (appState && appState.expenses && appState.expenses.length > 0)
       ? TabiNote.storage.addTripToList(sample)
       : TabiNote.storage.saveLocalState(Object.assign(sample, { localId: appState && appState.localId }));
-    expenseFilters = { search: '', category: 'all', payerId: 'all' };
+    expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
     resetAnalyticsFilter();
     renderAll();
     showToast('已載入「東京秋末 5 日小旅行」旅伴範例');
@@ -685,7 +686,7 @@
     appState = (appState && appState.expenses && appState.expenses.length > 0)
       ? TabiNote.storage.addTripToList(sample)
       : TabiNote.storage.saveLocalState(Object.assign(sample, { localId: appState && appState.localId }));
-    expenseFilters = { search: '', category: 'all', payerId: 'all' };
+    expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
     resetAnalyticsFilter();
     if (currentTab === 'settlement') currentTab = 'expenses';
     renderAll();
@@ -695,7 +696,7 @@
   function handleResetEmpty(mode, themeColor) {
     TabiNote.storage.stopRealtime();
     appState = TabiNote.storage.addTripToList(TabiNote.sampleData.createEmptyState(mode, themeColor));
-    expenseFilters = { search: '', category: 'all', payerId: 'all' };
+    expenseFilters = { search: '', category: 'all', payerId: 'all', visibility: 'all' };
     resetAnalyticsFilter();
     if (appState.trip.mode === 'solo' && currentTab === 'settlement') currentTab = 'expenses';
     renderAll();

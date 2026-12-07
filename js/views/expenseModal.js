@@ -107,6 +107,7 @@
       payerId: defaultPayer,
       paymentMethodId: defaultPm,
       splitType: isSolo ? 'personal' : initialSplitType,
+      isPrivate: existing ? Boolean(existing.isPrivate) : true,
       selectedIds: initialSelectedIds,
       behalfMemberId: initialBehalfId,
       customShares: initialCustomShares,
@@ -382,7 +383,17 @@
           '<div style="display:flex;align-items:center;justify-content:space-between;font-size:0.86rem;">' +
             '<span>' + esc(payerName) + ' 個人支出 · 不分帳</span>' +
             '<strong class="num">' + esc(cur.formatMoney(totalAmt, draft.currency, currencies, { decimals: dec })) + '</strong>' +
-          '</div>';
+          '</div>' +
+          '<label style="display:inline-flex;align-items:center;gap:7px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;">' +
+            '<input type="checkbox" id="exp-private-chk"' + (draft.isPrivate ? ' checked' : '') + ' />' +
+            '<span>僅自己可見</span>' +
+          '</label>';
+        var privChk = splitHost.querySelector('#exp-private-chk');
+        if (privChk) {
+          privChk.addEventListener('change', function (e) {
+            draft.isPrivate = Boolean(e.target.checked);
+          });
+        }
         return;
       }
 
@@ -1138,7 +1149,13 @@
 
     panel.querySelectorAll('[data-split]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        draft.splitType = btn.getAttribute('data-split');
+        var nextSplit = btn.getAttribute('data-split');
+        if (nextSplit === 'personal' && draft.splitType !== 'personal') {
+          draft.isPrivate = true;
+        } else if (nextSplit !== 'personal') {
+          draft.isPrivate = false;
+        }
+        draft.splitType = nextSplit;
         renderSplitPanel();
       });
     });
@@ -1233,6 +1250,8 @@
       var persistedSplitType = isSolo
         ? 'equal_all'
         : (draft.splitType === 'personal' ? 'full_behalf' : draft.splitType);
+      var isPrivateFlag = !isSolo && draft.splitType === 'personal' && Boolean(draft.isPrivate);
+      var authUser = TabiNote.storage ? TabiNote.storage.getAuthUser() : null;
 
       var saved = {
         id: existing ? existing.id : ('exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
@@ -1247,6 +1266,8 @@
         paymentMethodId: draft.paymentMethodId,
         splitType: persistedSplitType,
         shares: shares,
+        isPrivate: isPrivateFlag,
+        privateOwnerId: isPrivateFlag ? ((existing && existing.privateOwnerId) || (authUser && authUser.id) || null) : null,
         note: draft.note.trim(),
         receiptPhoto: draft.receiptPhoto || null,
         receiptTranslation: draft.receiptTranslation || null,

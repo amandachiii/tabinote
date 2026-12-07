@@ -15,9 +15,11 @@
     var homeDecimals = typeof homeMeta.decimals === 'number' ? homeMeta.decimals : 0;
 
     var dateStatus = settleMod.getTripDateStatus(state.trip);
-    var balances = settleMod.calculateBalances(state.expenses, state.members, homeCur, currencies);
+    // 旅伴結算與 LINE 匯出明細一律排除「僅自己可見」的私密花費，避免外洩個人消費
+    var publicExpenses = (state.expenses || []).filter(function (e) { return !e.isPrivate; });
+    var balances = settleMod.calculateBalances(publicExpenses, state.members, homeCur, currencies);
     var transfers = settleMod.simplifyDebts(balances, homeDecimals);
-    var catStats = TabiNote.views.buildCategoryTotals(state);
+    var catStats = TabiNote.views.buildCategoryTotals(state, publicExpenses);
 
     var memberMap = {};
     state.members.forEach(function (m) { memberMap[m.id] = m; });
@@ -125,7 +127,8 @@
     var copyBtn = container.querySelector('#copy-settlement-btn');
     if (copyBtn) {
       copyBtn.addEventListener('click', function () {
-        var text = settleMod.generateSettlementText(state, balances, transfers, catStats.items);
+        var publicState = Object.assign({}, state, { expenses: publicExpenses });
+        var text = settleMod.generateSettlementText(publicState, balances, transfers, catStats.items);
         ctx.onCopyText(text, '已複製結算明細，可直接貼到 LINE 群組！');
       });
     }

@@ -573,6 +573,25 @@ function assertApprox(actual, expected, eps, msg) {
   );
   assertEq(TabiNote.settlement.simplifyDebts(personalBalances, 0).length, 0, '個人自付不應產生任何轉帳建議');
 
+  // 測試私密消費 (isPrivate) 資料庫列轉換：僅私密消費寫入 private_owner_id，共用消費必須為 null
+  var privRow = TabiNote.supabaseClient.expenseToRow(
+    { id: 'e_priv', date: '2026-12-07', title: '伴手禮', category: 'shopping', amount: 3000, currency: 'JPY', exchangeRate: 0.21, payerId: 'm1', paymentMethodId: 'pm_cash', splitType: 'full_behalf', shares: { m1: 3000 }, isPrivate: true },
+    'trip-uuid',
+    'user-uuid-1'
+  );
+  assertEq(privRow.private_owner_id, 'user-uuid-1', '私密消費應寫入目前登入者的 private_owner_id');
+  var restoredPriv = TabiNote.supabaseClient.rowToExpense(privRow);
+  assertEq(restoredPriv.isPrivate, true, '從資料庫還原私密消費時 isPrivate 應為 true');
+  assertEq(restoredPriv.privateOwnerId, 'user-uuid-1', '從資料庫還原應保留 privateOwnerId');
+
+  var pubRow = TabiNote.supabaseClient.expenseToRow(
+    { id: 'e_pub', date: '2026-12-07', title: '拉麵', category: 'food', amount: 2000, currency: 'JPY', exchangeRate: 0.21, payerId: 'm1', paymentMethodId: 'pm_cash', splitType: 'equal_all', shares: { m1: 1000, m2: 1000 }, isPrivate: false },
+    'trip-uuid',
+    'user-uuid-1'
+  );
+  assertEq(pubRow.private_owner_id, null, '共同消費的 private_owner_id 必須為 null');
+  assertEq(TabiNote.supabaseClient.rowToExpense(pubRow).isPrivate, false, '共同消費還原後 isPrivate 應為 false');
+
   delete globalThis.localStorage;
 })();
 
