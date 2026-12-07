@@ -32,6 +32,7 @@ var PRECACHE_URLS = [
   './js/views/expenseModal.js',
   './js/views/settingsModal.js',
   './js/views/tripsModal.js',
+  './js/views/welcomeView.js',
   './js/app.js'
 ];
 

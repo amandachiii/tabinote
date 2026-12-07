@@ -508,6 +508,20 @@ function assertApprox(actual, expected, eps, msg) {
   var delLast = TabiNote.storage.deleteTripFromList(migrated.localId);
   assertEq(delLast.deleted, false, '最後 1 段旅程應受保護不可刪除');
 
+  // 測試親友初次進入歡迎畫面判斷邏輯
+  var freshMem = {};
+  globalThis.localStorage = {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(freshMem, k) ? freshMem[k] : null; },
+    setItem: function (k, v) { freshMem[k] = String(v); },
+    removeItem: function (k) { delete freshMem[k]; }
+  };
+  var emptyFresh = TabiNote.storage.loadLocalState();
+  assertEq(TabiNote.storage.shouldShowWelcome(emptyFresh, 'local', ''), true, '全新訪客開首頁應顯示歡迎畫面');
+  assertEq(TabiNote.storage.shouldShowWelcome(emptyFresh, 'local', 'tabi-12345678'), false, '帶旅伴邀請碼應直接顯示邀請橫幅不擋歡迎頁');
+  assertEq(TabiNote.storage.shouldShowWelcome(emptyFresh, 'cloud', ''), false, '已載入雲端旅程不應顯示歡迎頁');
+  TabiNote.storage.markOnboarded();
+  assertEq(TabiNote.storage.shouldShowWelcome(emptyFresh, 'local', ''), false, '完成引導後下次開啟不應重複顯示歡迎頁');
+
   delete globalThis.localStorage;
 })();
 

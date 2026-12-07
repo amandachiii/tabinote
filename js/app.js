@@ -14,6 +14,7 @@
   var currentTab = 'expenses';
   var activeMemberId = null;
   var pendingInviteCode = '';
+  var showingWelcome = false;
   var expenseFilters = {
     search: '',
     category: 'all',
@@ -341,8 +342,83 @@
     }
   }
 
+  function exitWelcome() {
+    showingWelcome = false;
+    TabiNote.storage.markOnboarded();
+    TabiNote.storage.clearWelcomeUrlParam();
+    document.body.classList.remove('showing-welcome');
+    var wh = document.getElementById('welcome-host');
+    if (wh) {
+      wh.classList.remove('active');
+      wh.innerHTML = '';
+    }
+  }
+
+  function renderWelcomeScreen() {
+    var wh = document.getElementById('welcome-host');
+    if (!wh) return;
+    showingWelcome = true;
+    document.body.classList.add('showing-welcome');
+    wh.classList.add('active');
+    applyTheme(appState && appState.trip && appState.trip.themeColor);
+
+    var hasExistingData = Boolean(
+      TabiNote.storage.isOnboarded() ||
+      (appState && appState.expenses && appState.expenses.length > 0) ||
+      (appState && appState.cloud && appState.cloud.tripId) ||
+      TabiNote.storage.listTrips().length > 1
+    );
+
+    TabiNote.views.renderWelcomeView(wh, {
+      hasExistingData: hasExistingData,
+      onGoogleSignIn: handleGoogleSignIn,
+      onCreateFirstTrip: function () {
+        openTripsManager('create');
+      },
+      onContinueExisting: function () {
+        exitWelcome();
+        renderAll();
+      },
+      onJoinByCode: function (code) {
+        var user = TabiNote.storage.getAuthUser();
+        if (!user) {
+          TabiNote.storage.setPendingInviteCode(code);
+          showToast('請先使用 Google 帳號登入，登入後將自動加入此旅程');
+          handleGoogleSignIn();
+          return;
+        }
+        TabiNote.storage.joinCloudTrip(code)
+          .then(function (cloudState) {
+            appState = cloudState;
+            expenseFilters = { search: '', category: 'all', payerId: 'all' };
+            resetAnalyticsFilter();
+            exitWelcome();
+            bindRealtime();
+            renderAll();
+            showToast('已成功加入雲端旅程「' + appState.trip.name + '」');
+          })
+          .catch(function (err) {
+            showToast('加入失敗：' + ((err && err.message) || ''), true);
+          });
+      },
+      onLoadSample: function () {
+        exitWelcome();
+        handleLoadSample();
+      },
+      onLoadSoloSample: function () {
+        exitWelcome();
+        handleLoadSoloSample();
+      },
+      onToast: showToast
+    });
+  }
+
   function renderAll() {
     applyTheme(appState && appState.trip && appState.trip.themeColor);
+    if (showingWelcome) {
+      renderWelcomeScreen();
+      return;
+    }
     renderNav();
     renderHeader();
     renderMainView();
@@ -368,6 +444,12 @@
       onPreviewTheme: function (themeId) { applyTheme(themeId); },
       onToast: showToast,
       onGoogleSignIn: handleGoogleSignIn,
+      onCopyAppHome: function () {
+        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製旅帳首頁連結，可分享給親友建立自己的旅程！');
+      },
+      onPreviewWelcome: function () {
+        renderWelcomeScreen();
+      },
       onSwitchTrip: function (localId) {
         if (localId === appState.localId) return;
         TabiNote.storage.stopRealtime();
@@ -405,7 +487,21 @@
       },
       onCreateTrip: function (newState, opts) {
         TabiNote.storage.stopRealtime();
-        appState = TabiNote.storage.addTripToList(newState);
+        // 若是初次建立第一趟旅程且原本只有空白預設範本，直接取代避免清單多出空的「我的新旅程」
+        var isReplacingEmptyPlaceholder =
+          showingWelcome &&
+          TabiNote.storage.listTrips().length === 1 &&
+          (!appState.expenses || appState.expenses.length === 0) &&
+          !(appState.cloud && appState.cloud.tripId);
+
+        if (isReplacingEmptyPlaceholder) {
+          newState.localId = appState.localId;
+          appState = TabiNote.storage.saveLocalState(newState);
+        } else {
+          appState = TabiNote.storage.addTripToList(newState);
+        }
+
+        exitWelcome();
         expenseFilters = { search: '', category: 'all', payerId: 'all' };
         resetAnalyticsFilter();
         currentTab = 'expenses';
@@ -520,6 +616,12 @@
       onPreviewTheme: function (themeId) { applyTheme(themeId); },
       onToast: showToast,
       onGoogleSignIn: handleGoogleSignIn,
+      onCopyAppHome: function () {
+        copyToClipboard(TabiNote.storage.getAppHomeUrl(), '已複製旅帳首頁連結，可分享給親友建立自己的旅程！');
+      },
+      onPreviewWelcome: function () {
+        renderWelcomeScreen();
+      },
       onGoogleSignOut: handleGoogleSignOut,
       onCopyText: copyToClipboard,
       onSaveSettings: function (updatedState) {
@@ -761,11 +863,16 @@
     TabiNote.storage.initLoad().then(function (res) {
       appState = res.state;
       pendingInviteCode = res.pendingInviteCode || '';
-      renderAll();
+      if (TabiNote.storage.shouldShowWelcome(appState, res.mode, pendingInviteCode)) {
+        renderWelcomeScreen();
+      } else {
+        exitWelcome();
+        renderAll();
+      }
       if (res.mode === 'cloud') {
         bindRealtime();
         showToast('已同步 Google 雲端旅程「' + appState.trip.name + '」');
-      } else if (res.user) {
+      } else if (res.user && !showingWelcome) {
         showToast('歡迎回來，' + res.user.name + '！');
       } else if (res.notice) {
         showToast(res.notice, true);

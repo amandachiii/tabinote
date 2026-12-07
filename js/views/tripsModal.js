@@ -113,13 +113,28 @@
             '</div>')
         : '';
 
+      var shareAppHtml =
+        '<div class="sub-card">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<div>' +
+              '<strong style="font-size:0.86rem;">分享旅帳給親朋好友（讓他們建立自己的旅程）</strong>' +
+              '<div class="text-soft" style="font-size:0.75rem;">親友打開首頁會看到專屬歡迎畫面，可直接登入 Google 並建立自己獨立的旅程，與你的資料完全隔離。</div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-soft btn-sm" id="copy-app-home-btn">' + ui.icon('copy', 14) + ' 複製首頁分享連結</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="preview-welcome-btn">預覽親友歡迎畫面</button>' +
+          '</div>' +
+        '</div>';
+
       return (
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
           '<span class="text-muted" style="font-size:0.84rem;">共 ' + list.length + ' 段旅程，點選任一卡片即可切換（各自保留記帳、主題色與結算）。</span>' +
           '<button type="button" class="btn btn-primary btn-sm" id="goto-create-trip-btn">' + ui.icon('plus', 14) + ' 建立新旅程</button>' +
         '</div>' +
         '<div class="trip-list-stack">' + cardsHtml + '</div>' +
-        joinRowHtml
+        joinRowHtml +
+        shareAppHtml
       );
     }
 
@@ -322,6 +337,19 @@
       var tripsGoogleBtn = panel.querySelector('#trips-google-login-btn');
       if (tripsGoogleBtn && typeof ctx.onGoogleSignIn === 'function') {
         tripsGoogleBtn.addEventListener('click', ctx.onGoogleSignIn);
+      }
+
+      var copyHomeBtn = panel.querySelector('#copy-app-home-btn');
+      if (copyHomeBtn && typeof ctx.onCopyAppHome === 'function') {
+        copyHomeBtn.addEventListener('click', ctx.onCopyAppHome);
+      }
+
+      var previewWelcomeBtn = panel.querySelector('#preview-welcome-btn');
+      if (previewWelcomeBtn && typeof ctx.onPreviewWelcome === 'function') {
+        previewWelcomeBtn.addEventListener('click', function () {
+          ctx.onClose();
+          ctx.onPreviewWelcome();
+        });
       }
 
       // Create tab events

@@ -7,6 +7,7 @@
   var MULTI_STORE_KEY = 'tabinote_trips_v2';
   var ACTIVE_MEMBER_KEY = 'tabinote_active_member_v1';
   var PENDING_INVITE_KEY = 'tabinote_pending_invite_v1';
+  var ONBOARDED_KEY = 'tabinote_onboarded_v1';
 
   var realtimeSub = null;
   var realtimeTimer = null;
@@ -279,6 +280,78 @@
     } catch (_) {
       // ignore
     }
+  }
+
+  function isOnboarded() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        return localStorage.getItem(ONBOARDED_KEY) === '1';
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  function markOnboarded() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ONBOARDED_KEY, '1');
+      }
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  function isWelcomeRequestedByUrl() {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        var params = new URLSearchParams(window.location.search);
+        return params.get('welcome') === '1';
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  function clearWelcomeUrlParam() {
+    try {
+      if (typeof window === 'undefined' || !window.history || !window.location) return;
+      if (window.location.protocol === 'file:') return;
+      var url = new URL(window.location.href);
+      if (url.searchParams.has('welcome')) {
+        url.searchParams.delete('welcome');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  function getAppHomeUrl() {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.protocol !== 'file:') {
+        return window.location.origin + window.location.pathname;
+      }
+    } catch (_) {
+      // ignore
+    }
+    return 'https://amandachiii.github.io/tabinote/';
+  }
+
+  /**
+   * 判斷是否顯示初次使用歡迎畫面（親友點首頁網址時顯示，已有帳目或已使用過的老用戶不受影響）
+   */
+  function shouldShowWelcome(state, mode, pendingInviteCode) {
+    if (isWelcomeRequestedByUrl()) return true;
+    if (pendingInviteCode) return false;
+    if (mode === 'cloud') return false;
+    if (isOnboarded()) return false;
+    if (state && state.expenses && state.expenses.length > 0) return false;
+    if (state && state.cloud && state.cloud.tripId) return false;
+    if (listTrips().length > 1) return false;
+    return true;
   }
 
   function buildShareUrl(shareCode) {
@@ -604,6 +677,11 @@
     syncUserCloudTripsToList: syncUserCloudTripsToList,
     getActiveMemberId: getActiveMemberId,
     setActiveMemberId: setActiveMemberId,
+    isOnboarded: isOnboarded,
+    markOnboarded: markOnboarded,
+    clearWelcomeUrlParam: clearWelcomeUrlParam,
+    getAppHomeUrl: getAppHomeUrl,
+    shouldShowWelcome: shouldShowWelcome,
     getUrlTripCode: getUrlTripCode,
     buildShareUrl: buildShareUrl,
     isCloudActive: isCloudActive,
