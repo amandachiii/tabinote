@@ -3,14 +3,9 @@
 
   var TabiNote = (root.TabiNote = root.TabiNote || {});
 
-  function todayOrTripDate(trip) {
+  function getTodayIso() {
     var now = new Date();
-    var iso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    if (trip && trip.startDate && trip.endDate) {
-      if (iso >= trip.startDate && iso <= trip.endDate) return iso;
-      return trip.endDate;
-    }
-    return iso;
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   }
 
   function openExpenseModal(backdrop, panel, ctx) {
@@ -109,7 +104,7 @@
       category: existing ? existing.category : 'food',
       categoryManuallyChosen: Boolean(existing && !existing.autoCategorized),
       autoMatchedKeyword: null,
-      date: existing ? existing.date : todayOrTripDate(state.trip),
+      date: existing ? existing.date : getTodayIso(),
       payerId: defaultPayer,
       paymentMethodId: defaultPm,
       splitType: isSolo ? 'personal' : initialSplitType,
@@ -1272,7 +1267,7 @@
 
       var saved = {
         id: existing ? existing.id : ('exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
-        date: draft.date || todayOrTripDate(state.trip),
+        date: draft.date || getTodayIso(),
         title: title,
         category: draft.category,
         autoCategorized: !draft.categoryManuallyChosen && Boolean(draft.autoMatchedKeyword),
